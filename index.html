@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#14202e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="첫집점검">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon.svg">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<title>첫집점검 — 사전점검 3D 도우미</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="brand"><b>첫집점검</b><span id="site">영통자이센트럴파크 · 84A</span></div>
+    <button id="who" class="who" title="점검하는 사람">A</button>
+  </header>
+
+  <main>
+    <section id="v-house" class="view on">
+      <div id="stage"></div>
+      <div class="hud">
+        <div class="seg" id="modeSeg"><button data-m="doll" class="on">집 전체</button><button data-m="room">방 안으로</button></div>
+        <select id="roomPick" class="pick" hidden></select>
+      </div>
+      <div class="hint" id="hint">벽·바닥·가구를 톡 누르면 그 자리에 하자를 기록해요</div>
+      <div class="legend"><i class="r"></i>미접수 <i class="y"></i>접수·처리중 <i class="g"></i>처리완료</div>
+      <div class="tempnote">표준 84㎡ 4베이 임시 평면 · 실제 84A 도면으로 바꿀 예정</div>
+    </section>
+
+    <section id="v-list" class="view">
+      <div class="listhead">
+        <div class="stat" id="stat"></div>
+        <div class="chips" id="filter"></div>
+      </div>
+      <div id="list"></div>
+      <button class="primary wide" id="toXi">자이홈에 옮겨 적기 시작</button>
+    </section>
+
+    <section id="v-report" class="view">
+      <div id="report"></div>
+      <button class="primary wide noprint" id="print">보고서 인쇄 · PDF 저장</button>
+    </section>
+
+    <section id="v-set" class="view">
+      <div class="card">
+        <h3>점검하는 사람</h3>
+        <p class="muted">둘이 나눠 점검하면 번호가 안 겹치게 앞 글자를 다르게 써요. (남편 A-01, 아내 B-01)</p>
+        <div class="seg big" id="whoSeg"><button data-w="A">A</button><button data-w="B">B</button></div>
+      </div>
+      <div class="card">
+        <h3>기록 지키기</h3>
+        <p class="muted">기록과 사진은 이 폰 안에만 저장돼요. 10건마다 백업 파일을 받아 두세요. 다른 폰 기록은 「불러오기」로 합쳐요.</p>
+        <div class="row"><button id="bk">백업 파일 받기</button><label class="btn">불러오기 · 합치기<input type="file" id="imp" accept=".json,application/json" hidden></label></div>
+        <p class="muted" id="usage"></p>
+      </div>
+      <div class="card">
+        <h3>하자보수 일정</h3>
+        <p class="muted">공종별 하자담보책임 기간이 다르고, 청구하면 15일 안에 보수하거나 보수계획을 알려야 해요. 입주일을 넣으면 달력 파일로 알림을 만들어요.</p>
+        <div class="row"><input type="date" id="moveIn"><button id="ics">달력에 넣기</button></div>
+      </div>
+      <div class="card">
+        <h3>이 앱에 대해</h3>
+        <p class="muted">AI 결과는 「AI 의견 · 참고」예요. 하자 여부의 최종 판단은 현장 확인과 시공사·관계기관이 해요. 기준 출처: 국토교통부 고시 제2026-360호(2026-07-08 시행), 참고 숫자는 영국 NHBC 기준.</p>
+        <button id="wipe" class="danger">모든 기록 지우기</button>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabs">
+    <button data-v="house" class="on">3D 우리 집</button>
+    <button data-v="list">하자 목록 <span id="cnt"></span></button>
+    <button data-v="report">보고서</button>
+    <button data-v="set">설정</button>
+  </nav>
+</div>
+
+<!-- 하자 기록 시트 -->
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-in">
+    <div class="sheet-top"><b id="sh-title">새 하자</b><button id="sh-close" class="x" aria-label="닫기">닫기</button></div>
+    <div class="sheet-body">
+      <div class="grid2">
+        <label>번호<input id="f-no"></label>
+        <label>실물 스티커 번호<input id="f-sticker" inputmode="numeric" placeholder="벽에 붙인 번호"></label>
+      </div>
+      <label>공간<select id="f-room"></select></label>
+      <div class="where" id="f-where"></div>
+
+      <div class="photos">
+        <div class="ph" data-k="far"><span>멀리서<br><small>위치가 보이게</small></span><input type="file" accept="image/*" capture="environment"></div>
+        <div class="ph" data-k="near"><span>가까이<br><small>하자가 보이게</small></span><input type="file" accept="image/*" capture="environment"></div>
+        <div class="ph" data-k="x1"><span>추가</span><input type="file" accept="image/*" capture="environment"></div>
+        <div class="ph" data-k="x2"><span>추가</span><input type="file" accept="image/*" capture="environment"></div>
+      </div>
+
+      <button id="ai" class="primary wide">AI로 하자 확인하기</button>
+      <div id="aiOut"></div>
+
+      <div id="cardBox"></div>
+      <details class="pickcards"><summary>카드 직접 고르기</summary><div id="cardGrid"></div></details>
+
+      <div class="grid2">
+        <label>구분<select id="f-kind"><option>지적</option><option>확인 필요</option></select></label>
+        <label>상태<select id="f-status"><option>미접수</option><option>접수완료</option><option>처리중</option><option>처리완료</option><option>오접수</option></select></label>
+      </div>
+      <label>메모<textarea id="f-memo" rows="2" placeholder="말로 적어도 돼요 (키보드 마이크)"></textarea></label>
+
+      <div class="row end"><button id="sh-del" class="danger">지우기</button><button id="sh-save" class="primary">저장</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- 자이홈 옮겨 적기 -->
+<div id="xi" class="sheet" hidden>
+  <div class="sheet-in">
+    <div class="sheet-top"><b>자이홈에 옮겨 적기</b><button id="xi-close" class="x">닫기</button></div>
+    <div class="sheet-body" id="xi-body"></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script src="cards.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

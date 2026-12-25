@@ -1,0 +1,11 @@
+name = "cheotjip-ai"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[ai]
+binding = "AI"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cheotjip-ai"
+database_id = "b7af4c0d-112f-4f08-926f-6b440dcfe8f3"
