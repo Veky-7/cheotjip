@@ -5,20 +5,24 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 
-export const WALL_H = 2.3;          // 실제 천장고(m)
+export const WALL_H = 2.4;          // 천장고 2.4m(우물천장 2.5m) — 분양 자료
 const DOLL = 0.42;                  // 인형의 집 보기에서 벽 높이 비율
 const T = 0.1;                      // 벽 두께
-const WET = new Set(["공용욕실", "안방욕실", "다용도실", "발코니·실외기실", "현관"]);
+const WET = new Set(["가족욕실", "부부욕실", "다용도실", "발코니·실외기실", "현관"]);
 
-// [이름, x0, z0, x1, z1] — z0=창(남쪽) 쪽
+// 영통자이센트럴파크 84㎡A 「확장 기본형」 — 분양 평면도(291세대)를 보고 잰 값(그림 기준 추정 · 1m ≈ 57px)
+// [이름, x0, z0, x1, z1] — x=서→동, z0=남쪽(거실 창) · 105동 2호라인은 좌우가 바뀔 수 있음
 export const PLAN = [
-  ["침실3", 0, 0, 2.5, 3.3], ["침실2", 2.5, 0, 5.1, 3.3], ["거실", 5.1, 0, 8.9, 4.4], ["안방", 8.9, 0, 12.2, 3.6],
-  ["복도", 0, 3.3, 5.1, 4.6], ["공용욕실", 0, 4.6, 2.3, 6.8], ["현관", 2.3, 4.6, 5.1, 8.8], ["발코니·실외기실", 0, 6.8, 2.3, 8.8],
-  ["주방", 5.1, 4.4, 8.9, 7.6], ["다용도실", 5.1, 7.6, 8.9, 8.8], ["드레스룸", 8.9, 3.6, 12.2, 5.4],
-  ["안방욕실", 8.9, 5.4, 12.2, 7.4], ["발코니·실외기실", 8.9, 7.4, 12.2, 8.8]
+  ["침실3", 0, 0, 2.7, 3.15], ["침실2", 2.7, 0, 5.2, 3.15], ["거실", 5.2, 0, 9.2, 4.4],
+  ["발코니·실외기실", 9.2, 0, 10.7, 1.3], ["발코니·실외기실", 10.7, 0, 12.25, 1.3], ["안방", 9.2, 1.3, 12.25, 4.5],
+  ["복도", 1.55, 3.15, 5.2, 4.25], ["복도", 5.2, 4.4, 6.0, 5.7], ["가족욕실", 0, 3.15, 1.55, 5.75],
+  ["현관", 1.55, 4.25, 3.8, 5.95], ["팬트리", 3.8, 4.25, 5.2, 5.7], ["알파룸", 4.0, 5.7, 6.0, 8.0],
+  ["주방", 6.0, 4.4, 9.0, 8.0], ["다용도실", 9.0, 6.6, 10.75, 8.0], ["부부욕실", 9.25, 4.5, 10.75, 6.6],
+  ["드레스룸", 10.75, 5.0, 12.25, 8.0], ["안방", 10.75, 4.5, 12.25, 5.0]
 ];
-const FRONT = new Set(["침실3", "침실2", "거실", "안방"]);
-const CX = 6.1, CZ = 4.4;
+const FRONT = new Set(["침실3", "침실2", "거실", "발코니·실외기실"]);   // 남쪽 창
+const BACK = new Set(["알파룸", "주방", "다용도실", "드레스룸"]);        // 북쪽 창(드레스룸 통창)
+const W = 12.25, CX = W - 6.1, CZ = 4.0;
 
 export class House {
   constructor(host, onPick) {
@@ -45,7 +49,9 @@ export class House {
     this.controls.addEventListener("change", () => this.render());
     this.loader = new THREE.TextureLoader();
     this.walls = new THREE.Group(); this.ceilings = new THREE.Group(); this.pickables = [];
-    this.scene.add(this.walls, this.ceilings);
+    // 평면도 그림과 같은 방향(서쪽=왼쪽)으로 보이게 좌우를 뒤집은 「집」 묶음 — 좌표는 평면도 그대로 쓴다
+    this.world = new THREE.Group(); this.world.scale.x = -1; this.world.position.x = W; this.scene.add(this.world);
+    this.world.add(this.walls, this.ceilings);
     this._lights(); this._build(); this.dollView();
     this._events();
     new ResizeObserver(() => this.resize()).observe(host);
@@ -116,7 +122,7 @@ export class House {
       const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), this.mat(floorKind, w, d));
       floor.rotation.x = -Math.PI / 2; floor.position.set(x0 + w / 2, 0, z0 + d / 2); floor.receiveShadow = true;
       floor.userData = { room: name, surf: "바닥", part: wet || name === "현관" ? (name === "현관" ? "석재" : "타일") : "바닥재", box: [x0, z0, x1, z1] };
-      this.scene.add(floor); this.pickables.push(floor);
+      this.world.add(floor); this.pickables.push(floor);
 
       const ceil = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ color: "#fbfaf8", roughness: 0.95, side: THREE.DoubleSide }));
       ceil.rotation.x = Math.PI / 2; ceil.position.set(x0 + w / 2, WALL_H, z0 + d / 2);
@@ -133,8 +139,9 @@ export class House {
         const m = this.mat(kind, len, WALL_H);
         const wall = new THREE.Mesh(new THREE.BoxGeometry(rot ? T : len, WALL_H, rot ? len : T), m);
         wall.position.set(cx, WALL_H / 2, cz); wall.castShadow = true; wall.receiveShadow = true;
-        const front = dir === "남쪽" && FRONT.has(name);
-        wall.userData = { room: name, surf: "벽", dir: front ? "남쪽(창)" : dir, part: wet ? "타일" : "도배", box: [x0, z0, x1, z1], rot };
+        const front = dir === "남쪽" && FRONT.has(name) && z0 === 0;
+        const back = dir === "북쪽" && BACK.has(name) && z1 === 8.0;
+        wall.userData = { room: name, surf: "벽", dir: front ? "남쪽(창)" : back ? "북쪽(창)" : dir, part: wet ? "타일" : "도배", box: [x0, z0, x1, z1], rot };
         this.walls.add(wall); this.pickables.push(wall);
         // 걸레받이
         if (!wet) {
@@ -142,16 +149,20 @@ export class House {
           sk.position.set(cx, 0.04, cz); sk.userData = { ...wall.userData, part: "걸레받이", skirt: true };
           this.walls.add(sk); this.pickables.push(sk);
         }
-        if (front) this._window(cx, cz, len * 0.72, name);
+        if (front) this._window(cx, cz, len * 0.72, name, 1);
+        if (back) this._window(cx, cz, len * 0.6, name, -1);
       }
       // 방 이름표
+      const big = PLAN.filter(q => q[0] === name).sort((m, n) => (n[3] - n[1]) * (n[4] - n[2]) - (m[3] - m[1]) * (m[4] - m[2]))[0];
+      if (big[1] !== x0 || big[2] !== z0) continue;          // 같은 이름 방은 가장 넓은 칸에만 이름표
       const el = document.createElement("div"); el.className = "roomtag"; el.textContent = name;
-      const lab = new CSS2DObject(el); lab.position.set(x0 + w / 2, 0.05, z0 + d / 2); this.scene.add(lab);
+      const lab = new CSS2DObject(el); lab.position.set(x0 + w / 2, 0.05, z0 + d / 2); this.world.add(lab);
     }
     this._fixtures();
   }
 
-  _window(cx, cz, len, room) {
+  _window(cx, cz, len, room, side = 1) {
+    const dirName = side > 0 ? "남쪽(창)" : "북쪽(창)";
     const g = new THREE.Group();
     const glass = new THREE.Mesh(new THREE.BoxGeometry(len, 1.55, 0.02),
       new THREE.MeshPhysicalMaterial({ color: "#cfe3f2", roughness: 0.05, metalness: 0, transmission: 0.6, transparent: true, opacity: 0.55 }));
@@ -159,9 +170,9 @@ export class House {
     const frameM = new THREE.MeshStandardMaterial({ color: "#f7f7f5", roughness: 0.4 });
     const bar = (w, h, x, y) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.07), frameM); b.position.set(x, y, 0); b.castShadow = true; g.add(b); };
     bar(len + 0.1, 0.06, 0, 0.6); bar(len + 0.1, 0.06, 0, 2.16); bar(0.06, 1.6, -len / 2, 1.38); bar(0.06, 1.6, len / 2, 1.38); bar(0.05, 1.56, 0, 1.38);
-    g.add(glass); g.position.set(cx, 0, cz + 0.06);
-    glass.userData = { room, surf: "벽", dir: "남쪽(창)", part: "창호", win: true };
-    g.children.forEach(c => { if (!c.userData.room) c.userData = { room, surf: "벽", dir: "남쪽(창)", part: "창호", win: true }; });
+    g.add(glass); g.position.set(cx, 0, cz + 0.06 * side);
+    glass.userData = { room, surf: "벽", dir: dirName, part: "창호", win: true };
+    g.children.forEach(c => { if (!c.userData.room) c.userData = { room, surf: "벽", dir: dirName, part: "창호", win: true }; });
     this.walls.add(g); g.children.forEach(c => this.pickables.push(c));
   }
 
@@ -170,21 +181,26 @@ export class House {
     const wood = new THREE.MeshStandardMaterial({ color: "#d9cbb6", roughness: 0.6 });
     const dark = new THREE.MeshStandardMaterial({ color: "#3b3f45", roughness: 0.35 });
     const add = (geo, m, x, y, z, ud) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; o.userData = ud; this.walls.add(o); this.pickables.push(o); return o; };
-    // 주방: 북쪽 벽 하부장 + 상판 + 아일랜드
-    add(new THREE.BoxGeometry(3.4, 0.86, 0.6), wood, 7.0, 0.43, 7.25, { room: "주방", surf: "가구", part: "가구" });
-    add(new THREE.BoxGeometry(3.4, 0.03, 0.62), dark, 7.0, 0.875, 7.25, { room: "주방", surf: "가구", part: "가구" });
-    add(new THREE.BoxGeometry(2.0, 0.9, 0.9), wood, 7.0, 0.45, 5.6, { room: "주방", surf: "가구", part: "가구" });
-    // 공용욕실: 변기·세면대·욕조
-    add(new THREE.BoxGeometry(0.4, 0.42, 0.65), white, 0.35, 0.21, 6.35, { room: "공용욕실", surf: "설비", part: "위생기구" });
-    add(new THREE.BoxGeometry(0.55, 0.15, 0.45), white, 1.4, 0.82, 6.5, { room: "공용욕실", surf: "설비", part: "위생기구" });
-    add(new THREE.BoxGeometry(1.5, 0.55, 0.75), white, 1.0, 0.275, 5.05, { room: "공용욕실", surf: "설비", part: "위생기구" });
-    // 안방욕실: 변기·세면대·샤워부스
-    add(new THREE.BoxGeometry(0.4, 0.42, 0.65), white, 11.8, 0.21, 7.0, { room: "안방욕실", surf: "설비", part: "위생기구" });
-    add(new THREE.BoxGeometry(0.55, 0.15, 0.45), white, 9.6, 0.82, 7.15, { room: "안방욕실", surf: "설비", part: "위생기구" });
-    add(new THREE.BoxGeometry(1.0, 2.0, 0.02), new THREE.MeshPhysicalMaterial({ color: "#e8f1f6", transmission: 0.7, transparent: true, opacity: 0.4, roughness: 0.05 }), 11.6, 1.0, 5.9, { room: "안방욕실", surf: "설비", part: "위생기구" });
-    // 붙박이장·신발장
-    add(new THREE.BoxGeometry(3.1, 2.2, 0.6), wood, 10.55, 1.1, 3.95, { room: "드레스룸", surf: "가구", part: "가구" });
-    add(new THREE.BoxGeometry(0.4, 2.2, 2.6), wood, 4.85, 1.1, 7.2, { room: "현관", surf: "가구", part: "가구" });
+    const furn = (room) => ({ room, surf: "가구", part: "가구" }), san = (room) => ({ room, surf: "설비", part: "위생기구" });
+    // 주방 ㄱ자: 북쪽 창 아래 개수대 + 서쪽 가스대 + 아일랜드 + 냉장고장
+    add(new THREE.BoxGeometry(2.8, 0.86, 0.6), wood, 7.55, 0.43, 7.65, furn("주방"));
+    add(new THREE.BoxGeometry(2.8, 0.03, 0.62), dark, 7.55, 0.875, 7.65, furn("주방"));
+    add(new THREE.BoxGeometry(0.6, 0.86, 2.0), wood, 6.35, 0.43, 6.4, furn("주방"));
+    add(new THREE.BoxGeometry(1.2, 0.9, 0.6), wood, 7.0, 0.45, 5.75, furn("주방"));
+    add(new THREE.BoxGeometry(0.6, 2.2, 1.9), white, 8.7, 1.1, 5.6, furn("주방"));
+    // 가족욕실: 욕조(북쪽) · 세면대 · 변기
+    add(new THREE.BoxGeometry(1.35, 0.55, 0.7), white, 0.78, 0.275, 5.35, san("가족욕실"));
+    add(new THREE.BoxGeometry(0.45, 0.15, 0.55), white, 0.3, 0.82, 4.4, san("가족욕실"));
+    add(new THREE.BoxGeometry(0.65, 0.42, 0.4), white, 0.4, 0.21, 3.55, san("가족욕실"));
+    // 부부욕실: 변기 · 세면대 · 샤워부스
+    add(new THREE.BoxGeometry(0.4, 0.42, 0.65), white, 9.55, 0.21, 5.3, san("부부욕실"));
+    add(new THREE.BoxGeometry(0.55, 0.15, 0.45), white, 10.2, 0.82, 6.35, san("부부욕실"));
+    add(new THREE.BoxGeometry(0.02, 2.0, 0.9), new THREE.MeshPhysicalMaterial({ color: "#e8f1f6", transmission: 0.7, transparent: true, opacity: 0.4, roughness: 0.05 }), 10.0, 1.0, 5.95, san("부부욕실"));
+    // 드레스룸 양쪽 장 · 현관 신발장 · 팬트리 선반
+    add(new THREE.BoxGeometry(0.5, 2.2, 2.6), wood, 11.05, 1.1, 6.6, furn("드레스룸"));
+    add(new THREE.BoxGeometry(0.4, 2.2, 1.6), wood, 12.0, 1.1, 6.0, furn("드레스룸"));
+    add(new THREE.BoxGeometry(0.4, 2.2, 1.4), wood, 1.75, 1.1, 5.1, furn("현관"));
+    add(new THREE.BoxGeometry(1.2, 2.0, 0.4), wood, 4.5, 1.0, 5.45, furn("팬트리"));
   }
 
   dollView() {
@@ -200,8 +216,8 @@ export class House {
     this._room = name; const [, x0, z0, x1, z1] = r; const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
     this.mode = "room"; this.walls.scale.y = 1; this.ceilings.visible = true;
     this.host.classList.add("inroom"); this.camera.fov = 68; this.camera.updateProjectionMatrix();
-    this.controls.target.set(cx, 1.3, cz);
-    this.camera.position.set(cx + 0.01, 1.45, cz + 0.4);   // 창(남쪽)을 바라보며 시작
+    this.controls.target.set(W - cx, 1.3, cz);
+    this.camera.position.set(W - cx - 0.01, 1.45, cz + 0.4);   // 창(남쪽)을 바라보며 시작
     Object.assign(this.controls, { minDistance: 0.2, maxDistance: 0.6, maxPolarAngle: 2.6, minPolarAngle: 0.4, enablePan: false });
     this.controls.update(); this.render();
   }
@@ -219,7 +235,7 @@ export class House {
       const pin = this._pinHit(ray); if (pin) return this.onPick({ pinId: pin });
       if (!hits.length) return;
       const h = hits[0]; const ud = h.object.userData; if (!ud.room) return;
-      const pt = h.point.clone();
+      const pt = this.world.worldToLocal(h.point.clone());
       const inWalls = this.walls.children.includes(h.object) || this.walls.children.some(g => g.children?.includes(h.object));
       if (inWalls && this.mode === "doll") pt.y = pt.y / DOLL;
       this.onPick({ room: ud.room, surf: ud.surf, part: ud.part, pos: [+pt.x.toFixed(2), +pt.y.toFixed(2), +pt.z.toFixed(2)], where: describe(ud, pt) });
@@ -231,7 +247,7 @@ export class House {
   }
 
   setPins(items) {
-    for (const p of this.pins.values()) { this.scene.remove(p.g); }
+    for (const p of this.pins.values()) { this.world.remove(p.g); }
     this.pins.clear();
     const col = { 미접수: "#e5484d", 접수완료: "#f5a524", 처리중: "#f5a524", 처리완료: "#2fa36b", 오접수: "#8b95a1" };
     for (const it of items) {
@@ -242,7 +258,7 @@ export class House {
       ball.position.set(it.pos[0], y + (this.mode === "doll" ? 0.15 : 0), it.pos[2]); ball.userData.pinId = it.id;
       const el = document.createElement("div"); el.className = "pintag"; el.textContent = it.no;
       const lab = new CSS2DObject(el); lab.position.copy(ball.position).add(new THREE.Vector3(0, this.mode === "doll" ? 0.32 : 0.09, 0));
-      g.add(ball, lab); this.scene.add(g); this.pins.set(it.id, { g, ball, lab });
+      g.add(ball, lab); this.world.add(g); this.pins.set(it.id, { g, ball, lab });
     }
     this.render();
   }

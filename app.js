@@ -44,7 +44,7 @@ async function boot() {
   if (/KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent)) toast("카톡·네이버 안에서 열면 기록이 지워질 수 있어요. 사파리·크롬으로 열어 주세요");
   who = (await DB.meta("who")) || "A"; $("#who").textContent = who;
   items = (await DB.all()) || [];
-  persist().then(ok => { if (ok === false) toast("이 폰이 기록을 오래 보관한다고 약속하지 않았어요 — 백업 파일을 자주 받아 두세요"); });
+  persist().then(async ok => { if (ok === false && !(await DB.meta("persistWarned"))) { await DB.setMeta("persistWarned", 1); setTimeout(() => toast("기록은 이 폰에만 있어요 — 설정에서 백업 파일을 가끔 받아 두세요"), 1500); } });
   try {
     if (!document.createElement("canvas").getContext("webgl2") && !document.createElement("canvas").getContext("webgl")) throw new Error("webgl");
     house = new House($("#stage"), onPick);
