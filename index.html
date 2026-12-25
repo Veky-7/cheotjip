@@ -27,6 +27,7 @@
       <div class="hud">
         <div class="seg" id="modeSeg"><button data-m="doll" class="on">집 전체</button><button data-m="room">방 안으로</button></div>
         <select id="roomPick" class="pick" hidden></select>
+        <button id="checkBtn" class="pick">점검표</button>
       </div>
       <div class="hint" id="hint">벽·바닥·가구를 톡 누르면 그 자리에 하자를 기록해요</div>
       <div class="legend"><i class="r"></i>미접수 <i class="y"></i>접수·처리중 <i class="g"></i>처리완료</div>
@@ -48,6 +49,12 @@
     </section>
 
     <section id="v-set" class="view">
+      <div class="card">
+        <h3>우리 집 정보 <small class="muted">(보고서 표지에만 쓰여요 · 폰 안에만 저장)</small></h3>
+        <label>단지·평형<input id="h-apt" placeholder="영통자이센트럴파크 84A"></label>
+        <div class="grid2"><label>동·호<input id="h-unit" placeholder="예: 101동 1203호"></label><label>점검일<input id="h-date" type="date"></label></div>
+        <label>점검자·입회자<input id="h-with" placeholder="예: 우리 부부"></label>
+      </div>
       <div class="card">
         <h3>점검하는 사람</h3>
         <p class="muted">둘이 나눠 점검하면 번호가 안 겹치게 앞 글자를 다르게 써요. (남편 A-01, 아내 B-01)</p>
@@ -109,6 +116,7 @@
         <label>구분<select id="f-kind"><option>지적</option><option>확인 필요</option></select></label>
         <label>상태<select id="f-status"><option>미접수</option><option>접수완료</option><option>처리중</option><option>처리완료</option><option>오접수</option></select></label>
       </div>
+      <label>실측값<input id="f-measure" placeholder="예: 문틀 틈 6mm · 타일 단차 2mm (줄자·자로 잰 값)"></label>
       <label>메모<textarea id="f-memo" rows="2" placeholder="말로 적어도 돼요 (키보드 마이크)"></textarea></label>
 
       <div class="row end"><button id="sh-del" class="danger">지우기</button><button id="sh-save" class="primary">저장</button></div>
@@ -124,8 +132,18 @@
   </div>
 </div>
 
+<!-- 방별 점검표 -->
+<div id="ck" class="sheet" hidden>
+  <div class="sheet-in">
+    <div class="sheet-top"><b>점검표</b><button id="ck-close" class="x">닫기</button></div>
+    <div class="sheet-body" id="ck-body"></div>
+  </div>
+</div>
+
 <div id="toast"></div>
 <script src="cards.js"></script>
+<script src="checklist.js"></script>
+<script>if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

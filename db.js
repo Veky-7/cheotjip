@@ -22,6 +22,19 @@ export const DB = {
   delPhoto: (k) => tx("photos", "readwrite", s => s.delete(k)),
   meta: (k) => tx("meta", "readonly", s => s.get(k)),
   setMeta: (k, v) => tx("meta", "readwrite", s => s.put(v, k)),
+  // 사진들과 기록을 한 번에 저장·삭제(중간에 끊겨도 반쪽만 남지 않게)
+  async saveItem(it, photos = {}) {
+    const d = await open();
+    return new Promise((res, rej) => { const t = d.transaction(["items", "photos"], "readwrite");
+      for (const [k, b] of Object.entries(photos)) t.objectStore("photos").put(b, k);
+      t.objectStore("items").put(it); t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
+  },
+  async deleteItem(it) {
+    const d = await open();
+    return new Promise((res, rej) => { const t = d.transaction(["items", "photos"], "readwrite");
+      for (const k of Object.values(it.photos || {})) t.objectStore("photos").delete(k);
+      t.objectStore("items").delete(it.id); t.oncomplete = () => res(); t.onerror = () => rej(t.error); });
+  },
   async clear() { for (const st of ["items", "photos"]) await tx(st, "readwrite", s => s.clear()); }
 };
 export async function persist() { try { return await navigator.storage?.persist?.(); } catch { return false; } }

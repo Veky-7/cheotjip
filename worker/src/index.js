@@ -2,9 +2,14 @@
 import { CARDS } from "./cards_min.js";
 const MODEL = "@cf/mistralai/mistral-small-3.1-24b-instruct"; // Apache-2.0
 const DAY_CAP = 150;           // 하루 최대 진단 수(무료 한도 안)
+const PER_IP = 40;             // 한 사람(IP) 하루 최대
 const MAX_IMG = 900_000;        // dataURL 최대 길이(약 650KB)
 const OK_ORIGINS = ["https://veky-7.github.io", "http://localhost:8765", "http://127.0.0.1:8765"];
 
+async function hash(t) { // IP는 그대로 저장하지 않는다
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("cheotjip:" + t));
+  return [...new Uint8Array(d)].slice(0, 8).map(b => b.toString(16).padStart(2, "0")).join("");
+}
 function cors(origin) {
   const o = OK_ORIGINS.includes(origin) ? origin : OK_ORIGINS[0];
   return { "Access-Control-Allow-Origin": o, "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -35,10 +40,14 @@ export default {
 
     // 하루 상한
     const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+    // 한 번에 올리고 값을 돌려받는다(동시 요청에도 넘지 않게) · 사람(IP)마다도 하루 상한
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS cnt (day TEXT PRIMARY KEY, n INTEGER)").run();
-    const row = await env.DB.prepare("SELECT n FROM cnt WHERE day=?").bind(day).first();
-    if (row && row.n >= DAY_CAP) return json({ error: "cap", message: "오늘 AI 진단 한도를 다 썼어요. 카드에서 직접 골라 주세요." }, 429, origin);
-    await env.DB.prepare("INSERT INTO cnt (day,n) VALUES (?,1) ON CONFLICT(day) DO UPDATE SET n=n+1").bind(day).run();
+    const ipKey = day + "|" + await hash(req.headers.get("CF-Connecting-IP") || "?");
+    const up = (k) => env.DB.prepare("INSERT INTO cnt (day,n) VALUES (?,1) ON CONFLICT(day) DO UPDATE SET n=n+1 RETURNING n").bind(k).first("n");
+    const mine = await up(ipKey);
+    if (mine > PER_IP) return json({ error: "cap", message: "오늘 이 기기의 AI 확인 횟수를 다 썼어요. 카드에서 직접 골라 주세요." }, 429, origin);
+    const all = await up(day);
+    if (all > DAY_CAP) return json({ error: "cap", message: "오늘 AI 진단 한도를 다 썼어요. 카드에서 직접 골라 주세요." }, 429, origin);
 
     try {
       const out = await env.AI.run(MODEL, {

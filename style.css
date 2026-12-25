@@ -110,3 +110,14 @@ h4 small{color:var(--sub)}
 @media(min-width:900px){.sheet{align-items:center;justify-content:center}.sheet-in{max-width:560px;border-radius:16px}}
 
 #stage.inroom .roomtag{display:none}
+
+.no3d{position:absolute;inset:60px 14px 100px;display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start;overflow:auto}
+.no3d p{width:100%;margin:0 0 4px;color:var(--sub)}
+.ckrow{display:flex;gap:8px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:6px}
+.ckrow label{flex:1;display:flex;gap:10px;align-items:flex-start;margin:0;color:var(--ink);font-weight:400}
+.ckrow input{width:22px;height:22px;margin:2px 0 0;flex:none}
+.ckrow span{display:flex;flex-direction:column;font-size:14px}
+.ckrow small{color:var(--sub);font-size:12px}
+.ckrow.done{opacity:.55}
+.ckrow button{padding:6px 10px;font-size:13px;flex:none}
+.card h3 small{font-weight:500;font-size:12px}
