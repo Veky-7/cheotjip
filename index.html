@@ -35,6 +35,7 @@
         <div class="hint" id="hint" hidden>하자가 있는 자리를 누르세요</div>
         <div class="spot" id="spot" hidden><span id="spotText"></span><button id="spotNo">취소</button><button id="spotOk" class="primary">하자 기록</button></div>
         <div class="rooms" id="rooms"></div>
+        <button id="findBtn" class="primary findbtn">사진·동영상으로 하자 찾기</button>
       </div>
     </section>
 
@@ -90,6 +91,20 @@
     <button data-v="report">보고서</button>
     <button data-v="set">설정</button>
   </nav>
+</div>
+
+<!-- 찍어서 올리면 AI 가 찾기 -->
+<div id="fd" class="sheet" hidden>
+  <div class="sheet-in tall">
+    <div class="sheet-top"><b>하자 찾기</b><button id="fd-close" class="x">닫기</button></div>
+    <div class="sheet-body">
+      <div class="rooms" id="fd-rooms"></div>
+      <div id="fd-msg" class="fdmsg"><b>방을 고르고, 찍거나 올리세요</b><p class="muted">벽과 바닥을 천천히 훑으며 찍으면 AI가 하자를 찾아요. 1m쯤 가까이, 밝게 찍을수록 잘 찾아요. 찍은 장면은 AI가 볼 때만 보내고 저장은 이 폰에만 해요.</p></div>
+      <div id="fd-list"></div>
+      <button id="fd-all" class="wide" hidden>모두 저장</button>
+    </div>
+    <div class="sheet-foot"><label class="primary btn" id="fd-pick"><span id="fd-word">사진·동영상 찍기 또는 올리기</span><input type="file" id="fd-file" accept="image/*,video/*" multiple hidden></label></div>
+  </div>
 </div>
 
 <!-- 하자 기록 시트 -->

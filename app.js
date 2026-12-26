@@ -1,9 +1,10 @@
 // 첫집점검 — 화면·기록·AI
 import { House, PLAN } from "./house.js";
 import { PLANS, PLAN_ORDER, PLAN_KEY, setPlan } from "./plans.js";
+import { findDefects, cropOf } from "./find.js";
 import { DB, persist, usage } from "./db.js";
 
-const AI_URL = "https://cheotjip-ai.ys-jung86.workers.dev/diagnose";
+const AI_URL = "https://cheotjip-ai.ys-jung86.workers.dev/find";
 const CARDS = window.CARDS, CARD = Object.fromEntries(CARDS.map(c => [c.id, c]));
 const ROOMS = [...new Set(PLAN.map(p => p[0]))];
 const $ = (s) => document.querySelector(s);
@@ -117,6 +118,11 @@ async function boot() {
 
 function bind() {
   document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => show(b.dataset.v));
+  $("#findBtn").onclick = openFind; $("#fd-close").onclick = () => { fdStop = true; $("#fd").hidden = true; };
+  $("#fd-file").onchange = e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) runFind(f); };
+  $("#fd-rooms").onclick = e => { if (e.target.dataset.r) { fdRoom = e.target.dataset.r; drawFdRooms(); } };
+  $("#fd-list").onclick = e => { const b = e.target.closest("[data-i]"); if (b) keepFound(+b.dataset.i, b.dataset.ok === "1"); };
+  $("#fd-all").onclick = async () => { for (let i = 0; i < fdFound.length; i++) if (!fdFound[i].done) await keepFound(i, true, true); toast("모두 저장했어요 — 하자 목록에서 볼 수 있어요"); };
   $("#rooms").onclick = e => { const r = e.target.dataset.r; if (r) house.roomView(r); };
   $("#back").onclick = () => house.dollView();
   $("#zin").onclick = () => house.zoom(1.25); $("#zout").onclick = () => house.zoom(0.8);
@@ -166,6 +172,36 @@ function show(v) {
 function refresh() { $("#cnt").textContent = items.length ? items.length : ""; house.setPins(pinsHere()); drawList(); }
 // 핀은 지금 고른 평면에서 찍은 것만(타입을 바꾸면 위치가 달라진다)
 const pinsHere = () => items.filter(i => !i.plan || i.plan === PLAN_KEY);
+
+// ── 찍어서 올리면 AI 가 하자를 찾는다
+let fdRoom = "거실", fdFound = [], fdStop = false, fdRun = 0;
+function drawFdRooms() { $("#fd-rooms").innerHTML = ROOMS.map(r => `<button data-r="${r}" class="${r === fdRoom ? "on" : ""}">${r}</button>`).join(""); $("#fd-rooms .on")?.scrollIntoView({ block: "nearest", inline: "center" }); }
+function openFind() { if (house._room) fdRoom = house._room; $("#fd").hidden = false; drawFdRooms(); }
+async function runFind(files) {
+  const run = ++fdRun, room = fdRoom; fdStop = false; fdFound = []; $("#fd-list").innerHTML = ""; $("#fd-all").hidden = true; $("#fd-pick").hidden = true; $("#fd-rooms").hidden = true;
+  const tell = (t, p = 0) => { if (run !== fdRun) return; $("#fd-msg").innerHTML = `<div class="bar"><i style="width:${Math.round(p * 100)}%"></i></div>${esc(t)}`; }; tell("사진을 여는 중");
+  try {
+    const r = await findDefects(files, { url: AI_URL, loadImg, tell, stop: () => fdStop || run !== fdRun }); if (run !== fdRun || fdStop) return;
+    for (const d of r.found) { Object.assign(d, await cropOf(d), { room }); const u = URL.createObjectURL(await marked(d.near, [["o", ...d.nearBox]])); photoUrls.push(u); d.url = u; } fdFound = r.found;
+    const head = r.found.length ? `<b>${esc(room)}에서 하자 후보 ${r.found.length}곳을 찾았어요</b>` : `<b>눈에 띄는 하자를 찾지 못했어요</b>`;
+    const notes = [`장면 ${r.looked}장을 봤어요.`, r.looked < r.frames ? `${r.frames - r.looked}장은 못 봤어요.` : "", r.fail && r.looked === r.frames ? "일부는 연결이 끊겨 덜 봤어요." : "", r.bad ? `파일 ${r.bad}개는 못 열었어요.` : "", r.cap, "AI가 놓치는 하자도 있으니 의심 가는 곳은 가까이서 한 번 더 찍어 주세요."];
+    $("#fd-msg").innerHTML = head + `<p class="muted">${notes.filter(Boolean).map(esc).join(" ")}</p>`; drawFound();
+  } catch (e) { if (run === fdRun) $("#fd-msg").innerHTML = `<b>살펴보지 못했어요</b><p class="muted">${esc(e.message)}</p>`; }
+  finally { if (run === fdRun) { $("#fd-pick").hidden = false; $("#fd-rooms").hidden = false; $("#fd-word").textContent = "더 찍거나 올리기"; } }
+}
+function drawFound() {
+  $("#fd-all").hidden = fdFound.filter(d => !d.done).length < 2;
+  $("#fd-list").innerHTML = fdFound.map((d, i) => `<div class="fdc ${d.done || ""}"><img src="${d.url}" alt=""><div><b>${esc(d.what)}</b><small>${esc([d.part, CARD[d.card] && CARD[d.card].법[0] + " 기준", d.votes > 1 || d.sure >= 90 ? "뚜렷함" : "확인 필요"].filter(Boolean).join(" · "))}</small>${d.done ? `<em>${d.done === "ok" ? "저장했어요" : "뺐어요"}</em>` : `<span><button class="primary" data-i="${i}" data-ok="1">하자 맞아요</button><button data-i="${i}" data-ok="0">아니에요</button></span>`}</div></div>`).join("");
+}
+async function keepFound(i, ok, quiet) {
+  const d = fdFound[i]; if (!d || d.done) return; d.done = ok ? "ok" : "no"; if (!ok) return drawFound();
+  const id = uid(), c = CARD[d.card], n = items.filter(x => x.room === d.room && x.ai?.found).length, r = PLAN.filter(p => p[0] === d.room).sort((a, b) => (b[3] - b[1]) * (b[4] - b[2]) - (a[3] - a[1]) * (a[4] - a[2]))[0];
+  const pos = r ? [+((r[1] + r[3]) / 2 + ((n % 3) - 1) * 0.45).toFixed(2), 0.05, +((r[2] + r[4]) / 2 + (Math.floor(n / 3) % 3 - 1) * 0.45).toFixed(2)] : null;      // 정확한 자리는 모른다 → 방 가운데에 차례로
+  const it = { id, no: nextNo(), plan: PLAN_KEY, sticker: "", room: d.room, surf: "", part: d.part, where: "사진에 표시한 자리", pos, photos: { far: id + "_far", near: id + "_near" }, shot: { far: Date.now(), near: Date.now() },
+    marks: { near: [["o", ...d.nearBox]], far: [["o", ...d.box]] }, card: c ? d.card : null, ai: { card: d.card, confidence: d.sure / 100, seen: d.what, where: "", alt: "none", found: 1, at: Date.now() }, kind: d.votes > 1 || d.sure >= 90 ? "지적" : "확인 필요", status: "미접수", memo: c ? "" : d.what, by: who, at: Date.now(), upd: Date.now() };
+  try { await DB.saveItem(it, { [id + "_far"]: d.far, [id + "_near"]: d.near }); } catch { d.done = ""; drawFound(); return toast("저장 공간이 모자라 저장하지 못했어요. 백업을 받고 사진을 줄여 주세요"); }
+  items.push(it); refresh(); drawFound(); if (!quiet) toast(`${it.no} 저장했어요`);
+}
 
 // ── 3D에서 톡
 function onPick(p) {
@@ -220,17 +256,16 @@ async function runAI() {
   const key = cur.photos.near || cur.photos.far;
   const blob = cur._newPhotos[key] || (key && await DB.photo(key));
   if (!blob) return toast("먼저 「가까이」 사진을 찍어 주세요");
-  $("#ai").disabled = true; $("#aiOut").innerHTML = `<div class="ai wait">AI가 사진을 보고 있어요…</div>`;
+  const it = cur; $("#ai").disabled = true; $("#aiOut").innerHTML = `<div class="ai wait">AI가 사진을 보고 있어요…</div>`;
   try {
-    const small = await shrink(blob, 896, 0.8);
-    const r = await fetch(AI_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ img: await blobToDataURL(small), room: $("#f-room").value }) });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.message || j.error || r.status);
-    cur.ai = { ...j, at: Date.now() };
-    if (j.card === "none") { $("#aiOut").innerHTML = `<div class="ai">AI 의견: 이 사진에서는 하자가 뚜렷하게 보이지 않아요. ${esc(j.seen || "")}<br><small>가까이·밝게 다시 찍거나, 아래에서 카드를 직접 골라 주세요.</small></div>`; }
-    else { cur.card = j.card; drawCard(); $("#aiOut").innerHTML = ""; }
+    const r = await findDefects([blob], { url: AI_URL, loadImg, tell: t => { if (cur === it) $("#aiOut").innerHTML = `<div class="ai wait">${esc(t)}</div>`; }, stop: () => cur !== it }); if (cur !== it) return;
+    if (r.cap && !r.looked) throw new Error(r.cap); if (!r.looked) throw new Error("연결이 안 돼요");
+    const d = r.found.find(x => CARD[x.card]) || r.found[0];
+    if (!d) $("#aiOut").innerHTML = `<div class="ai">이 사진에서는 하자가 뚜렷하게 보이지 않아요.<br><small>가까이·밝게 다시 찍거나, 아래에서 하자 종류를 직접 골라 주세요.</small></div>`;
+    else { cur.ai = { card: d.card, confidence: d.sure / 100, seen: d.what, where: "", alt: r.found.find(x => x.card !== d.card && CARD[x.card])?.card || "none", at: Date.now() };
+      if (CARD[d.card]) { cur.card = d.card; drawCard(); $("#aiOut").innerHTML = ""; } else $("#aiOut").innerHTML = `<div class="ai">AI 의견: ${esc(d.what)}<br><small>맞는 하자 종류를 아래에서 골라 주세요.</small></div>`; }
   } catch (e) {
-    $("#aiOut").innerHTML = `<div class="ai">AI 확인을 못 했어요(${esc(String(e.message || e))}). 아래에서 카드를 직접 골라 주세요.</div>`;
+    if (cur === it) $("#aiOut").innerHTML = `<div class="ai">AI 확인을 못 했어요(${esc(String(e.message || e))}). 아래에서 카드를 직접 골라 주세요.</div>`;
   } finally { $("#ai").disabled = false; }
 }
 
