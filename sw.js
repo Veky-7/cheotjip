@@ -1,5 +1,5 @@
 // 첫집점검 오프라인 — 지하·현장에서 통신이 끊겨도 열리게
-const V = "cheotjip-v8";
+const V = "cheotjip-v9";
 const FILES = ["./", "index.html", "style.css", "app.js", "house.js", "interior.js", "plans.js", "find.js", "db.js", "cards.js", "checklist.js", "manifest.webmanifest", "assets/icon.svg", "assets/icon-180.png", "assets/tex/oak_floor.jpg", "assets/tex/bath_wall.jpg", "assets/tex/bath_floor.jpg", "assets/tex/entry_floor.jpg", "assets/tex/laminate_floor_02_nor_gl_1k.jpg", "assets/tex/white_plaster_02_nor_gl_1k.jpg"];
 // 빛을 구운 집(타입마다 약 3MB) — 못 받아도 설치는 끝나고, 앱은 그 자리에서 집을 만들어 보여 준다
 const BAKE = ["C", "B"].flatMap(k => [`assets/bake/${k}.glb`, `assets/bake/${k}.jpg`]);

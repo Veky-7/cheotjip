@@ -41,7 +41,8 @@ export async function findDefects(files, { url, loadImg, tell, stop }) {
   const frames = []; let bad = 0, src = 0;
   for (const f of files) { src++; try { if (f.type.startsWith("video/") || /\.(mov|mp4|m4v|webm)$/i.test(f.name)) frames.push(...(await videoFrames(f, tell)).map((x, n) => ({ ...x, src, video: 1, n }))); else frames.push({ ...await photoFrame(f, loadImg), src, n: 0 }); } catch { bad++; } }
   if (!frames.length) throw new Error("사진이나 동영상을 열 수 없어요. 다른 파일로 해 보세요");
-  const jobs = frames.flatMap((f, i) => [...TILES.map(t => ({ i, t, by: "g" })), ...(f.video && f.n % 2 ? [] : [{ i, t: TILES[0], by: "q" }])]), all = jobs.length, raw = [];      // 동영상은 이어진 장면이라 두 번째 AI 는 한 장 걸러 본다(무료 한도 아끼기) let done = 0, fail = 0, cap = "";
+  // 동영상은 이어진 장면이라 두 번째 AI 는 한 장 걸러 본다(무료 한도 아끼기)
+  const jobs = frames.flatMap((f, i) => [...TILES.map(t => ({ i, t, by: "g" })), ...(f.video && f.n % 2 ? [] : [{ i, t: TILES[0], by: "q" }])]), all = jobs.length, raw = []; let done = 0, fail = 0, cap = "";
   const seen = new Array(frames.length).fill(0), work = async () => {
     while (jobs.length && !cap && !stop()) {
       const j = jobs.shift(), f = frames[j.i];
