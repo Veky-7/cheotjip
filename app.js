@@ -6,8 +6,10 @@ import { DB, persist, usage } from "./db.js";
 
 const AI_URL = "https://cheotjip-ai.ys-jung86.workers.dev/find";
 const CARDS = window.CARDS, CARD = Object.fromEntries(CARDS.map(c => [c.id, c]));
-const ROOMS = [...new Set(PLAN.map(p => p[0]))];
+const NAMES = [...new Set(PLAN.map(p => p[0]))], ORDER = ["거실", "주방", "안방", "침실2", "침실3", "알파룸", "베타룸", "드레스룸", "부부욕실", "가족욕실", "현관", "복도", "팬트리", "현관창고", "다용도실", "발코니·실외기실"];
+const ROOMS = ORDER.filter(r => NAMES.includes(r));
 const $ = (s) => document.querySelector(s);
+const short = r => r === "발코니·실외기실" ? "발코니" : r, shotOf = r => `assets/rooms/${PLAN_KEY}_${NAMES.indexOf(r)}.jpg`;      // 방 사진 = 우리 집 3D 에서 찍은 것(tools/shots.py)
 let items = [], who = "A", house, cur = null, photoUrls = [], listUrls = [], filter = "전체", home = {}, checks = {};
 const STATUS_OK = ["미접수", "접수완료", "처리중", "처리완료", "오접수"];
 // 3D를 못 그리는 폰: 방 목록으로 대신 고른다
@@ -95,11 +97,11 @@ function blobToDataURL(b) { return new Promise(r => { const f = new FileReader()
 async function boot() {
   if (/KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent)) toast("카톡·네이버 안에서 열면 기록이 지워질 수 있어요. 사파리·크롬으로 열어 주세요");
   // 3D를 그리는 동안 눌러도 방이 제대로 잡히게, 목록·버튼을 먼저 채운다
-  $("#rooms").innerHTML = ROOMS.map(r => `<button data-r="${r}">${r === "발코니·실외기실" ? "발코니" : r}</button>`).join("");
+  $("#rooms").innerHTML = ROOMS.map(r => `<button data-r="${r}"><img src="${shotOf(r)}" alt="" loading="lazy"><b>${short(r)}</b><i></i></button>`).join("");
   $("#f-room").innerHTML = ROOMS.map(r => `<option>${r}</option>`).join("");
   $("#cardGrid").innerHTML = CARDS.map(c => `<button data-c="${c.id}">${c.이름}</button>`).join("");
   bind();
-  who = (await DB.meta("who")) || "A"; $("#who").textContent = who; [...$("#whoSeg").children].forEach(x => x.classList.toggle("on", x.dataset.w === who));
+  who = (await DB.meta("who")) || "A"; [...$("#whoSeg").children].forEach(x => x.classList.toggle("on", x.dataset.w === who));
   items = (await DB.all()) || [];
   persist().then(async ok => { if (ok === false && !(await DB.meta("persistWarned"))) { await DB.setMeta("persistWarned", 1); setTimeout(() => toast("기록은 이 폰에만 있어요 — 설정에서 백업 파일을 가끔 받아 두세요"), 1500); } });
   try {
@@ -108,27 +110,38 @@ async function boot() {
     house.renderer.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); no3d(); });
   } catch { no3d(); }
   house.setPins(pinsHere());
-  home = (await DB.meta("home")) || {}; checks = (await DB.meta("checks")) || {};
-  for (const k of ["apt", "unit", "date", "with"]) { const el = $("#h-" + k); if (el) { el.value = home[k] || ""; el.onchange = async () => { home[k] = el.value.trim(); await DB.setMeta("home", home); }; } }
-  const pp = $("#planPick"); pp.innerHTML = PLAN_ORDER.map(k => `<option value="${k}"${k === PLAN_KEY ? " selected" : ""}>84㎡ ${k}타입</option>`).join("");
+  home = (await DB.meta("home")) || {}; await fromLink(); checks = (await DB.meta("checks")) || {};
+  for (const k of ["apt", "unit", "date", "with"]) { const el = $("#h-" + k); if (el) { el.value = home[k] || ""; el.onchange = async () => { home[k] = el.value.trim(); await DB.setMeta("home", home); drawUnit(); }; } }
+  const pp = $("#planPick"); pp.innerHTML = PLAN_ORDER.map(k => `<option value="${k}"${k === PLAN_KEY ? " selected" : ""}>84㎡ ${k}</option>`).join("");
   pp.onchange = () => { setPlan(pp.value); location.reload(); };
   $("#tempnote").textContent = `${PLANS[PLAN_KEY].label} · 치수는 추정값`;
-  refresh();
+  drawUnit(); refresh(); pad(); addEventListener("resize", pad);
+  Promise.race([house.ready, new Promise(r => setTimeout(r, 6000))]).finally(() => { $("#splash").classList.add("off"); setTimeout(() => $("#splash").remove(), 700); });
 }
+// 동·호는 이 폰에만 있다. 주소 끝 #home=동-호-타입 으로 열면 한 번 채워 넣고 주소에서 지운다(# 뒤는 서버로 가지 않는다)
+async function fromLink() {
+  const m = location.hash.match(/^#home=(\d{1,4})-(\d{1,4})(?:-([A-Z]))?$/); if (!m) return; history.replaceState(null, "", location.pathname);
+  home.unit = `${m[1]}동 ${m[2]}호`; await DB.setMeta("home", home); if (m[3] && PLAN_ORDER.includes(m[3]) && m[3] !== PLAN_KEY) { setPlan(m[3]); location.reload(); }
+}
+function drawUnit() { $("#unitName").textContent = home.unit || "우리 집 동·호 넣기"; $("#h-unit").value = home.unit || ""; }
+function pad() { house.pad?.($("#hero").offsetHeight + 16, $(".dock").offsetHeight); }
 
 function bind() {
-  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => show(b.dataset.v));
+  $("#setBtn").onclick = () => show("set");
+  $("#unitBtn").onclick = () => { const m = (home.unit || "").match(/\d+/g) || []; $("#un-d").value = m[0] || ""; $("#un-h").value = m[1] || ""; $("#un").hidden = false; };
+  $("#un-close").onclick = () => { $("#un").hidden = true; };
+  $("#un-ok").onclick = async () => { const d = $("#un-d").value.replace(/\D/g, ""), h = $("#un-h").value.replace(/\D/g, ""); home.unit = [d && d + "동", h && h + "호"].filter(Boolean).join(" "); await DB.setMeta("home", home); drawUnit(); $("#un").hidden = true; };
+  document.querySelectorAll(".tabs [data-v]").forEach(b => b.onclick = () => show(b.dataset.v));
   $("#findBtn").onclick = openFind; $("#fd-close").onclick = () => { fdStop = true; $("#fd").hidden = true; };
   $("#fd-file").onchange = e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) runFind(f); };
   $("#fd-rooms").onclick = e => { if (e.target.dataset.r) { fdRoom = e.target.dataset.r; drawFdRooms(); } };
   $("#fd-list").onclick = e => { const b = e.target.closest("[data-i]"); if (b) keepFound(+b.dataset.i, b.dataset.ok === "1"); };
   $("#fd-all").onclick = async () => { for (let i = 0; i < fdFound.length; i++) if (!fdFound[i].done) await keepFound(i, true, true); toast("모두 저장했어요 — 하자 목록에서 볼 수 있어요"); };
-  $("#rooms").onclick = e => { const r = e.target.dataset.r; if (r) house.roomView(r); };
+  $("#rooms").onclick = e => { const r = e.target.closest("[data-r]")?.dataset.r; if (r) house.roomView(r); };
   $("#back").onclick = () => house.dollView();
   $("#zin").onclick = () => house.zoom(1.25); $("#zout").onclick = () => house.zoom(0.8);
   $("#spotNo").onclick = clearSpot; $("#spotOk").onclick = () => { const p = spot; clearSpot(); if (p) newItem(p); };
-  const setWho = async (w) => { who = w; await DB.setMeta("who", w); $("#who").textContent = w; [...$("#whoSeg").children].forEach(x => x.classList.toggle("on", x.dataset.w === w)); };
-  $("#who").onclick = () => setWho(who === "A" ? "B" : "A");
+  const setWho = async (w) => { who = w; await DB.setMeta("who", w); [...$("#whoSeg").children].forEach(x => x.classList.toggle("on", x.dataset.w === w)); };
   $("#whoSeg").onclick = e => e.target.dataset.w && setWho(e.target.dataset.w);
   
   $("#sh-close").onclick = closeSheet; $("#sh-save").onclick = save; $("#sh-del").onclick = del;
@@ -164,21 +177,29 @@ function bind() {
 function show(v) {
   document.querySelectorAll(".view").forEach(x => x.classList.toggle("on", x.id === "v-" + v));
   document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  document.body.dataset.view = v; $("#setBtn").classList.toggle("on", v === "set");
   if (v === "house") house.resize();
   if (v === "report") drawReport();
   if (v === "set") usage().then(u => { if (u) $("#usage").textContent = `저장 사용량 ${(u.usage / 1048576).toFixed(1)}MB`; });
 }
 
-function refresh() { $("#cnt").textContent = items.length ? items.length : ""; house.setPins(pinsHere()); drawList(); }
+function refresh() { $("#cnt").textContent = items.length ? items.length : ""; house.setPins(pinsHere()); drawList(); drawHero(); }
+// 첫 화면 머리글 = 지금 상태 한 줄 · 방 사진에는 그 방 하자 수
+function drawHero() {
+  const n = items.length, wait = items.filter(i => i.status === "미접수").length, done = items.filter(i => i.status === "처리완료").length;
+  $("#heroT").textContent = !n ? "입주 전, 꼼꼼히 살펴볼까요" : wait ? `접수할 하자 ${wait}건` : done === n ? "모두 고쳐졌어요" : `처리 기다리는 하자 ${n - done}건`;
+  $("#heroS").textContent = n ? `기록 ${n}건 · 처리완료 ${done}건` : "방을 누르면 안으로 들어가요";
+  for (const b of $("#rooms").children) b.querySelector("i").textContent = items.filter(i => i.room === b.dataset.r && i.status !== "처리완료").length || "";
+}
 // 핀은 지금 고른 평면에서 찍은 것만(타입을 바꾸면 위치가 달라진다)
 const pinsHere = () => items.filter(i => !i.plan || i.plan === PLAN_KEY);
 
 // ── 찍어서 올리면 AI 가 하자를 찾는다
 let fdRoom = "거실", fdFound = [], fdStop = false, fdRun = 0;
-function drawFdRooms() { $("#fd-rooms").innerHTML = ROOMS.map(r => `<button data-r="${r}" class="${r === fdRoom ? "on" : ""}">${r}</button>`).join(""); $("#fd-rooms .on")?.scrollIntoView({ block: "nearest", inline: "center" }); }
-function openFind() { if (house._room) fdRoom = house._room; $("#fd").hidden = false; drawFdRooms(); }
+function drawFdRooms() { $("#fd-rooms").innerHTML = ROOMS.map(r => `<button data-r="${r}" class="${r === fdRoom ? "on" : ""}">${short(r)}</button>`).join(""); $("#fd-shot").src = shotOf(fdRoom); $("#fd-rooms .on")?.scrollIntoView({ block: "nearest", inline: "center" }); }
+function openFind() { if (house._room) fdRoom = house._room; $("#fd").hidden = false; $("#fd-shot").hidden = !!$("#fd-list").children.length || $("#fd-pick").hidden; drawFdRooms(); }
 async function runFind(files) {
-  const run = ++fdRun, room = fdRoom; fdStop = false; fdFound = []; $("#fd-list").innerHTML = ""; $("#fd-all").hidden = true; $("#fd-pick").hidden = true; $("#fd-rooms").hidden = true;
+  const run = ++fdRun, room = fdRoom; fdStop = false; fdFound = []; $("#fd-list").innerHTML = ""; $("#fd-all").hidden = true; $("#fd-pick").hidden = true; $("#fd-rooms").hidden = true; $("#fd-shot").hidden = true;
   const tell = (t, p = 0) => { if (run !== fdRun) return; $("#fd-msg").innerHTML = `<div class="bar"><i style="width:${Math.round(p * 100)}%"></i></div>${esc(t)}`; }; tell("사진을 여는 중");
   try {
     const r = await findDefects(files, { url: AI_URL, loadImg, tell, stop: () => fdStop || run !== fdRun }); if (run !== fdRun || fdStop) return;
@@ -212,7 +233,7 @@ let spot = null, mode = "doll";
 function clearSpot() { spot = null; $("#spot").hidden = true; $("#hint").hidden = mode !== "room"; house.clearMark?.(); }
 // 화면이 바뀔 때마다: 위에서 보는 중이면 방 고르기, 방 안이면 하자 자리 고르기
 function onMode(m, room) {
-  mode = m; $("#back").hidden = m === "doll"; $("#where").textContent = m === "doll" ? "방을 누르면 들어가요" : m === "top" ? `${room} — 누르면 들어가요` : room; $("#tempnote").hidden = m === "room";
+  mode = m; document.body.dataset.mode = m; $("#hud").hidden = m === "doll"; $("#hero").hidden = m !== "doll"; $("#where").textContent = m === "top" ? `${short(room)} — 누르면 들어가요` : room ? short(room) : ""; $("#tempnote").hidden = m === "room";
   [...$("#rooms").children].forEach(b => { const on = b.dataset.r === room; b.classList.toggle("on", on); if (on) b.scrollIntoView({ block: "nearest", inline: "center" }); });
   spot = null; $("#spot").hidden = true; $("#hint").hidden = m !== "room"; if (house?.pins) house.setPins(pinsHere());
 }
@@ -368,8 +389,10 @@ async function drawReport() {
       <div class="rp-b"><div class="rp-i">${imgs.map(([u, n]) => `<figure><img src="${u}"><figcaption>${n}</figcaption></figure>`).join("")}</div>
       <div class="rp-t"><p>위치: ${esc(i.where || "")}</p>${c ? `<p>법 기준: ${c.법[0]} ${c.법[1]}</p><p>조치: ${c.조치[0]} ${c.조치[1]}</p>` : ""}${i.measure ? `<p>실측: ${esc(i.measure)}</p>` : ""}${i.memo ? `<p>메모: ${esc(i.memo)}</p>` : ""}${i.re ? `<p>재점검: <b>${esc(i.re)}</b> (${new Date(+i.reAt || 0).toLocaleDateString("ko-KR")})</p>` : ""}<p class="fine">${esc(i.kind)} · 기록 ${new Date(+i.at || 0).toLocaleString("ko-KR")}${i.ai ? " · AI 의견 참고" : ""}</p></div></div></div>`;
   }));
-  $("#report").innerHTML = `<div class="rcover">${shot ? `<img src="${shot}">` : ""}<div><h2>사전점검 보고서</h2><p>${esc(home.apt || "영통자이센트럴파크 " + PLANS[PLAN_KEY].label)}${home.unit ? " · " + esc(home.unit) : ""}</p><p>점검일 ${esc(home.date || new Date().toLocaleDateString("ko-KR"))}${home.with ? " · 점검자 " + esc(home.with) : ""}</p><p>점검표 ${checkRate()}</p><p>하자 ${items.length}건 · 미접수 ${items.filter(i => i.status === "미접수").length} · 처리완료 ${items.filter(i => i.status === "처리완료").length}</p></div></div>${rows.join("") || `<div class="empty">기록이 없어요.</div>`}
-   <p class="fine">AI 의견은 참고용이며 법적 판정이 아닙니다. 기준: 국토교통부 고시 제2026-360호.</p>`;
+  const cnt = s => items.filter(i => i.status === s).length;
+  $("#report").innerHTML = `<div class="rcover">${shot ? `<img src="${shot}" alt="">` : ""}<div><small>${esc(home.apt || "영통자이 센트럴파크 " + PLANS[PLAN_KEY].label)}</small><h2>사전점검 보고서</h2><p class="ru">${esc(home.unit || "")}</p>
+    <dl><dt>점검일</dt><dd>${esc(home.date || new Date().toLocaleDateString("ko-KR"))}</dd>${home.with ? `<dt>점검자</dt><dd>${esc(home.with)}</dd>` : ""}<dt>하자</dt><dd>${items.length}건 (미접수 ${cnt("미접수")} · 처리완료 ${cnt("처리완료")})</dd><dt>점검표</dt><dd>${checkRate()}</dd></dl></div></div>${rows.join("") || `<div class="empty">기록이 없어요.</div>`}
+   <p class="fine">AI 의견은 참고용이며 법적 판정이 아닙니다. 기준: 국토교통부 고시 제2026-360호. 입주자가 첫집점검으로 직접 작성했습니다(시공사 공식 문서 아님).</p>`;
 }
 
 // ── 제출 묶음: 표시가 들어간 사진 + 엑셀에서 열리는 목록을 ZIP 하나로 (압축 없이 담기 — 사진은 이미 줄어 있다)

@@ -14,11 +14,12 @@ export const PLAN = CUR.rooms;
 export { PLAN_KEY, WALL_H };
 const W = CUR.W, D = CUR.D, CX = W / 2, CZ = D / 2;
 const DPR = Math.min(window.devicePixelRatio || 1, 2);
+const CAP = "#eef0ec";                // 잘린 벽 단면 — 짙은 바탕 위의 흰 건축 모형처럼
 const LM_RANGE = 4;                 // 구운 빛 그림의 최댓값(tools/bake/bake.py 와 같은 수)
 
 export class House {
   constructor(host, onPick, onMode = () => {}) {
-    this.host = host; this.onPick = onPick; this.onMode = onMode; this.ratio = this.moveRatio = DPR; this.envs = {}; this.mode = "doll"; this.pins = new Map();
+    this.host = host; this.onPick = onPick; this.onMode = onMode; this.ratio = this.moveRatio = DPR; this.envs = {}; this.mode = "doll"; this.padT = this.padB = 0; this.pins = new Map();
     const w = host.clientWidth, h = host.clientHeight;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(DPR);
@@ -32,7 +33,7 @@ export class House {
     host.appendChild(this.labels.domElement);
 
     this.scene = new THREE.Scene();
-    this.bgDoll = new THREE.Color("#e9ebee"); this.bgRoom = skyTexture(); this.scene.background = this.bgDoll;
+    this.bgDoll = new THREE.Color("#0c2423"); this.bgRoom = skyTexture(); this.scene.background = this.bgDoll;
     this.camera = new THREE.PerspectiveCamera(42, w / h, 0.05, 200);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true; this.controls.dampingFactor = 0.12;
@@ -95,15 +96,15 @@ export class House {
     const key = kind + "|" + mode; if (this.mats[key]) return this.mats[key];
     const S = {
       floor: ["#ffffff", 0.55, 0, "#8d7a63", { map: "oak_floor.jpg", normalMap: "laminate_floor_02_nor_gl_1k.jpg", n: 0.35 }],
-      bathwall: ["#ffffff", 0.28, 0, "#4b525b", { map: "bath_wall.jpg" }], bathfloor: ["#ffffff", 0.6, 0, "#4b525b", { map: "bath_floor.jpg" }], entry: ["#ffffff", 0.35, 0, "#4b525b", { map: "entry_floor.jpg" }],
-      paper: ["#efece6", 0.95, 0, "#4b525b", { normalMap: "white_plaster_02_nor_gl_1k.jpg", n: 0.12 }], ceiling: ["#f6f5f2", 0.95, 0], trim: ["#f7f6f3", 0.5, 0, "#4b525b"],
+      bathwall: ["#ffffff", 0.28, 0, CAP, { map: "bath_wall.jpg" }], bathfloor: ["#ffffff", 0.6, 0, CAP, { map: "bath_floor.jpg" }], entry: ["#ffffff", 0.35, 0, CAP, { map: "entry_floor.jpg" }],
+      paper: ["#efece6", 0.95, 0, CAP, { normalMap: "white_plaster_02_nor_gl_1k.jpg", n: 0.12 }], ceiling: ["#f6f5f2", 0.95, 0], trim: ["#f7f6f3", 0.5, 0, CAP],
       pvc: ["#f4f4f2", 0.4, 0, "#d9dcdf"], glass: ["#dfeaf0", 0.03, 0, "#dfeaf0", { transparent: true, opacity: 0.16, depthWrite: false }],
-      doorframe: ["#f0ede7", 0.45, 0, "#4b525b"], door: ["#f3f0ea", 0.42, 0, "#c9c3b8"], doorline: ["#cfc9be", 0.6, 0], maindoor: ["#5b5148", 0.45, 0.2, "#3f3a35"],
+      doorframe: ["#f0ede7", 0.45, 0, CAP], door: ["#f3f0ea", 0.42, 0, "#c9c3b8"], doorline: ["#cfc9be", 0.6, 0], maindoor: ["#5b5148", 0.45, 0.2, "#3f3a35"],
       cabinet: ["#ebe7df", 0.42, 0, "#cdc7bc"], cabdark: ["#3a3a3a", 0.7, 0, "#3a3a3a"], counter: ["#dcd9d3", 0.22, 0, "#c4c0b8"], splash: ["#e3dfd8", 0.2, 0, "#c4c0b8"], shelf: ["#d9cdb9", 0.55, 0, "#b9ac96"],
       steel: ["#c9ccce", 0.26, 0.82, "#9a9ea2"], dark: ["#26282b", 0.35, 0.2, "#26282b"], blackglass: ["#17181a", 0.08, 0, "#17181a"], ring: ["#6f7478", 0.4, 0],
       ceramic: ["#f7f7f5", 0.09, 0, "#d9dcdf"], mirror: ["#dfe5e8", 0.02, 1, "#aeb6bb"], lamp: ["#ffffff", 1, 0, "#ffffff", { glow: 1.0 }], glow: ["#fff3dc", 1, 0, "#fff3dc", { glow: 0.9 }]
     }[kind];
-    const [color, roughness, metalness, cap = "#4b525b", x = {}] = S;
+    const [color, roughness, metalness, cap = CAP, x = {}] = S;
     const m = new THREE.MeshStandardMaterial({ color, roughness, metalness, transparent: !!x.transparent, opacity: x.opacity ?? 1, depthWrite: x.depthWrite ?? true });
     if (x.map) m.map = this.tex(x.map); if (x.normalMap) { m.normalMap = this.tex(x.normalMap, false); m.normalScale.set(x.n, x.n); }
     if (x.glow) { m.emissive = new THREE.Color(color); m.emissiveIntensity = x.glow; }
@@ -122,12 +123,11 @@ export class House {
   }
 
   _ground() {
-    const g = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshBasicMaterial({ color: "#e9ebee", toneMapped: false }));
+    const g = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshBasicMaterial({ color: "#0c2423", toneMapped: false }));
     g.rotation.x = -Math.PI / 2; g.position.set(CX, -0.03, CZ); this.scene.add(g); this.ground = g;
-    // 집 아래 부드러운 그림자(그림 한 장)
-    const c = document.createElement("canvas"); c.width = c.height = 256; const x = c.getContext("2d"); x.filter = "blur(14px)"; x.fillStyle = "rgba(40,48,60,.55)";
-    for (const [, x0, z0, x1, z1] of PLAN) x.fillRect(28 + x0 / W * 200, 28 + z0 / D * 200, (x1 - x0) / W * 200, (z1 - z0) / D * 200);
-    const s = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.28, D * 1.28), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, toneMapped: false }));
+    // 집 둘레 은은한 빛(그림 한 장)
+    const c = document.createElement("canvas"); c.width = c.height = 256; const x = c.getContext("2d"); const gl = x.createRadialGradient(128, 128, 20, 128, 128, 126); gl.addColorStop(0, "rgba(96,168,154,.5)"); gl.addColorStop(1, "rgba(96,168,154,0)"); x.fillStyle = gl; x.fillRect(0, 0, 256, 256);
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.7, D * 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, toneMapped: false }));
     s.rotation.x = -Math.PI / 2; s.scale.y = -1; s.material.side = THREE.DoubleSide; s.position.set(CX, -0.02, CZ); this.world.add(s); this.shadow = s;
   }
   _lights() {      // 구운 빛이 없을 때만
@@ -147,21 +147,27 @@ export class House {
   _applyMode(quiet = false) {
     const doll = this.mode === "doll"; this.ceilings.visible = !doll; if (this.shadow) this.shadow.visible = this.ground.visible = doll;
     if (doll) this.scene.environment = this.envDoll;
-    this.scene.background = doll ? this.bgDoll : this.bgRoom; this.renderer.toneMappingExposure = doll ? 1.25 : 1.15;
+    this.scene.background = doll ? this.bgDoll : this.bgRoom; this.renderer.toneMappingExposure = doll ? 1.25 : 0.88;
     for (const m of this.drawn) m.material = this.mat(m.userData.mat, this.mode);
     if (!quiet) this.controls.rotateSpeed = 1;
   }
 
   _doll() {
-    this.mode = "doll"; this._applyMode(); this.host.classList.remove("inroom"); this.camera.fov = 32; this.camera.updateProjectionMatrix(); this._drop();
+    this.mode = "doll"; this._applyMode(); this.host.classList.remove("inroom"); this.camera.fov = 32; this._shift(); this.camera.updateProjectionMatrix(); this._drop();
     Object.assign(this.controls, { minDistance: 4, maxDistance: 80, maxPolarAngle: 1.25, minPolarAngle: 0.05, enablePan: true, enableZoom: true });
   }
   dollView() {
     this._doll(); this._room = null;
-    const far = Math.max(1, 1.95 * (0.56 / this.camera.aspect) * (W / 11.8)) * 1.38;   // 좁은 화면·넓은 타입일수록 멀리서
+    const far = Math.max(1.15, 1.95 * (0.56 / this.camera.aspect) * (W / 11.8) * 1.44);   // 좁은 화면·넓은 타입일수록 멀리서
     this.camera.position.set(CX + 0.6 * far, 13.2 * far, -6.2 * far); this.controls.target.set(CX, 0, CZ);
     this.controls.update(); this.render(); this.onMode("doll", null);
   }
+  // 위 글·아래 방 사진에 가리지 않게, 집을 남는 자리 한가운데로 옮겨 그린다
+  _shift() {
+    const w = this.host.clientWidth, h = this.host.clientHeight, y = this.mode === "doll" ? Math.round((this.padB - this.padT) / 2) : 0;
+    if (y && w && h) this.camera.setViewOffset(w, h, 0, y, w, h); else this.camera.clearViewOffset();
+  }
+  pad(t, b) { this.padT = t; this.padB = b; this._shift(); this.render(); }
   // 방 안에서 더 작게 하면 → 그 방을 위에서 통째로 본다
   roomTop(name) {
     const [, x0, z0, x1, z1] = big(name); this._doll(); this._room = name;
@@ -181,7 +187,7 @@ export class House {
   roomView(name) {
     const r = big(name); if (!r) return;
     this._room = name; const [, x0, z0, x1, z1] = r, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, w = x1 - x0, d = z1 - z0;
-    this.mode = "room"; this._applyMode();
+    this.mode = "room"; this._applyMode(); this._shift();
     this.host.classList.add("inroom"); this._drop();
     this._fov(Math.min(88, Math.max(66, 2 * Math.atan(Math.tan(0.52) / this.camera.aspect) * 180 / Math.PI))); this.fovMax = 104;      // 세로로 긴 폰에서도 옆이 넓게
     const win = CUR.wins.filter(v => v[4] === name).sort((a, b) => b[3] - a[3])[0];
@@ -213,9 +219,10 @@ export class House {
   // 고른 자리 표시(파란 점)
   _drop(pt) {
     if (!pt) { if (this.mark) this.mark.visible = false; return; }
-    if (!this.mark) { this.mark = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: "#1f6feb", toneMapped: false, transparent: true, opacity: 0.9 })); this.scene.add(this.mark); }
+    if (!this.mark) { this.mark = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: "#0b7a72", toneMapped: false, transparent: true, opacity: 0.9 })); this.scene.add(this.mark); }
     this.mark.position.copy(pt); this.mark.scale.setScalar(Math.max(0.018, this.camera.position.distanceTo(pt) * 0.018)); this.mark.visible = true; this.render();
   }
+  _big(n) { const r = big(n); return [r[3] - r[1], r[4] - r[2]]; }
   clearMark() { this._drop(); this.render(); }
 
   _events() {
@@ -248,7 +255,7 @@ export class House {
   }
 
   setPins(items) {
-    for (const p of this.pins.values()) { this.world.remove(p.g); }
+    for (const p of this.pins.values()) { p.lab.element.remove(); this.world.remove(p.g); }
     this.pins.clear();
     const col = { 미접수: "#e5484d", 접수완료: "#f5a524", 처리중: "#f5a524", 처리완료: "#2fa36b", 오접수: "#8b95a1" };
     for (const it of items) {
@@ -266,7 +273,7 @@ export class House {
 
   resize() {
     const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h || (w === this._w && h === this._h)) return; this._w = w; this._h = h;
-    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.camera.aspect = w / h; this._shift(); this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h); this.labels.setSize(w, h); this.render();
   }
   // 움직이는 동안 폰이 버거워하면 그때만 선명도를 낮추고, 멈추면 다시 선명하게
@@ -284,10 +291,14 @@ export class House {
       this.renderer.render(this.scene, this.camera); this.labels.render(this.scene, this.camera);
     });
   }
+  // 보고서 표지: 화면 크기와 상관없이 가로로 반듯하게 한 장
   dollSnapshot() {
-    const back = this.mode === "room", room = this._room;
-    if (back) this.dollView(); const url = this.snapshot(); if (back && room) this.roomView(room); return url;
+    const room = this.mode === "room" ? this._room : null, pos = this.camera.position.clone(), tg = this.controls.target.clone(), t = this.padT, b = this.padB; this.padT = this.padB = 0;
+    this.renderer.setPixelRatio(1); this.renderer.setSize(1120, 700, false); this.camera.aspect = 1.6; this.dollView(); this.camera.position.sub(this.controls.target).multiplyScalar(1.12).add(this.controls.target); this.camera.lookAt(this.controls.target); this.camera.updateMatrixWorld();
+    const url = this.snapshot(); this.padT = t; this.padB = b; this.renderer.setPixelRatio(this.ratio = DPR);
+    const w = this.host.clientWidth || this._w, h = this.host.clientHeight || this._h; this.renderer.setSize(w, h); this.camera.aspect = w / h; if (room) this.roomView(room); else { this.dollView(); this.camera.position.copy(pos); this.controls.target.copy(tg); this.controls.update(); } return url;
   }
+  // 방 사진 한 장(tools/shots.py 가 쓴다)
   snapshot() { this.renderer.render(this.scene, this.camera); return this.renderer.domElement.toDataURL("image/jpeg", 0.85); }
 }
 

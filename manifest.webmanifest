@@ -1,2 +1,2 @@
-{"name":"첫집점검","short_name":"첫집점검","start_url":"./","display":"standalone","background_color":"#14202e","theme_color":"#14202e","lang":"ko",
+{"name":"첫집점검","short_name":"첫집점검","start_url":"./","display":"standalone","background_color":"#0c2423","theme_color":"#0c2423","lang":"ko",
  "icons":[{"src":"assets/icon-180.png","sizes":"180x180","type":"image/png"},{"src":"assets/icon-512.png","sizes":"512x512","type":"image/png"}]}

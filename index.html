@@ -3,43 +3,47 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
-<meta name="theme-color" content="#14202e">
+<meta name="theme-color" content="#0c2423">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="첫집점검">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="assets/icon.svg">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
-<title>첫집점검 — 사전점검 3D 도우미</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
+<title>첫집점검 — 영통자이 센트럴파크 사전점검</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/sun-typeface/SUIT@2/fonts/variable/woff2/SUIT-Variable.css">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
-<body>
+<body data-view="house" data-mode="doll">
+<div id="splash"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M24 53H11V11h42v42H41"/><path d="M22 32l8 8 14-16"/></svg><b>첫집점검</b><span>영통자이 센트럴파크</span></div>
 <div id="app">
   <header class="top">
-    <div class="brand"><b>첫집점검</b><span id="site">영통자이센트럴파크</span><select id="planPick" class="plan" aria-label="평면 타입"></select></div>
-    <button id="who" class="who" title="점검하는 사람">A</button>
+    <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M24 53H11V11h42v42H41"/><path d="M22 32l8 8 14-16"/></svg>
+    <button id="unitBtn" class="id"><small>영통자이 센트럴파크</small><b id="unitName">우리 집</b></button>
+    <select id="planPick" class="plan" aria-label="평면 타입"></select>
+    <button id="setBtn" class="ic" aria-label="설정"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
   </header>
 
   <main>
     <section id="v-house" class="view on">
       <div id="stage"></div>
-      <div class="hud">
-        <button id="back" class="pick" hidden>← 집 전체</button>
-        <b id="where" class="wherebar">방을 누르면 들어가요</b>
-        <button id="checkBtn" class="pick">점검표</button>
+      <div class="hero" id="hero"><b id="heroT"></b><span id="heroS"></span></div>
+      <div class="hud" id="hud" hidden>
+        <button id="back" class="pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>집 전체</button>
+        <b id="where" class="wherebar"></b>
       </div>
-      <div class="zoom"><button id="zin" aria-label="크게">＋</button><button id="zout" aria-label="작게">－</button></div>
+      <div class="zoom"><button id="zin" aria-label="크게"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button id="zout" aria-label="작게"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button></div>
       <div class="dock">
-        <div class="tempnote" id="tempnote"></div>
         <div class="hint" id="hint" hidden>하자가 있는 자리를 누르세요</div>
         <div class="spot" id="spot" hidden><span id="spotText"></span><button id="spotNo">취소</button><button id="spotOk" class="primary">하자 기록</button></div>
-        <div class="rooms" id="rooms"></div>
-        <button id="findBtn" class="primary findbtn">사진·동영상으로 하자 찾기</button>
+        <div class="rooms shots" id="rooms"></div>
+        <button id="findBtn" class="findbtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A1.5 1.5 0 015.5 7H8l1.6-2.4h4.8L16 7h2.5A1.5 1.5 0 0120 8.5v9a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 17.5z"/><circle cx="12" cy="13" r="3.4"/></svg>사진·동영상으로 하자 찾기</button>
+        <div class="tempnote" id="tempnote"></div>
       </div>
     </section>
 
     <section id="v-list" class="view">
+      <h2 class="vt">하자 목록</h2>
       <div class="listhead">
         <div class="stat" id="stat"></div>
         <div class="chips" id="filter"></div>
@@ -55,9 +59,10 @@
     </section>
 
     <section id="v-set" class="view">
+      <h2 class="vt">설정</h2>
       <div class="card">
         <h3>우리 집 정보 <small class="muted">(보고서 표지에만 쓰여요 · 폰 안에만 저장)</small></h3>
-        <label>단지·평형<input id="h-apt" placeholder="영통자이센트럴파크 84C"></label>
+        <label>단지·평형<input id="h-apt" placeholder="영통자이 센트럴파크 84C"></label>
         <div class="grid2"><label>동·호<input id="h-unit" placeholder="예: 101동 1203호"></label><label>점검일<input id="h-date" type="date"></label></div>
         <label>점검자·입회자<input id="h-with" placeholder="예: 우리 부부"></label>
       </div>
@@ -79,6 +84,7 @@
       </div>
       <div class="card">
         <h3>이 앱에 대해</h3>
+        <p class="muted">입주자가 직접 쓰는 점검 도구예요. GS건설·자이의 공식 앱이 아니에요.</p>
         <p class="muted">AI 결과는 「AI 의견 · 참고」예요. 하자 여부의 최종 판단은 현장 확인과 시공사·관계기관이 해요. 기준 출처: 국토교통부 고시 제2026-360호(2026-07-08 시행), 참고 숫자는 영국 NHBC 기준.</p>
         <button id="wipe" class="danger">모든 기록 지우기</button>
       </div>
@@ -86,10 +92,10 @@
   </main>
 
   <nav class="tabs">
-    <button data-v="house" class="on">3D 우리 집</button>
-    <button data-v="list">하자 목록 <span id="cnt"></span></button>
-    <button data-v="report">보고서</button>
-    <button data-v="set">설정</button>
+    <button data-v="house" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-6.5L20 11v8.5H4z"/><path d="M10 19.5V14h4v5.5"/></svg>우리 집</button>
+    <button id="checkBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M9 9.5l1.4 1.4L13 8.5M9 15.5h6"/></svg>점검표</button>
+    <button data-v="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0113 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.2"/></svg>하자 목록<span id="cnt"></span></button>
+    <button data-v="report"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h8l4 4V20.5H6z"/><path d="M14 3.5v4h4M9 12.5h6M9 16h6"/></svg>보고서</button>
   </nav>
 </div>
 
@@ -99,11 +105,21 @@
     <div class="sheet-top"><b>하자 찾기</b><button id="fd-close" class="x">닫기</button></div>
     <div class="sheet-body">
       <div class="rooms" id="fd-rooms"></div>
+      <img id="fd-shot" alt="">
       <div id="fd-msg" class="fdmsg"><b>방을 고르고, 찍거나 올리세요</b><p class="muted">벽과 바닥을 천천히 훑으며 찍으면 AI가 하자를 찾아요. 1m쯤 가까이, 밝게 찍을수록 잘 찾아요. 찍은 장면은 AI가 볼 때만 보내고 저장은 이 폰에만 해요.</p></div>
       <div id="fd-list"></div>
       <button id="fd-all" class="wide" hidden>모두 저장</button>
     </div>
     <div class="sheet-foot"><label class="primary btn" id="fd-pick"><span id="fd-word">사진·동영상 찍기 또는 올리기</span><input type="file" id="fd-file" accept="image/*,video/*" multiple hidden></label></div>
+  </div>
+</div>
+
+<!-- 우리 집 동·호 -->
+<div id="un" class="sheet" hidden>
+  <div class="sheet-in">
+    <div class="sheet-top"><b>우리 집</b><button id="un-close" class="x">닫기</button></div>
+    <div class="sheet-body"><div class="grid2"><label>동<input id="un-d" inputmode="numeric" placeholder="동"></label><label>호<input id="un-h" inputmode="numeric" placeholder="호"></label></div><p class="fine">이 폰 안에만 저장돼요. 첫 화면과 보고서 표지에 들어가요.</p></div>
+    <div class="sheet-foot"><button id="un-ok" class="primary">저장</button></div>
   </div>
 </div>
 
