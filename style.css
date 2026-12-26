@@ -135,3 +135,23 @@ h4 small{color:var(--sub)}
 .card h3 small{font-weight:500;font-size:12px}
 .roomtag.small{font-size:10px;padding:1px 5px}
 .pick{width:auto;max-width:46%}
+
+/* 12/26 쉽게: 방 누르기 → 자리 누르기 → 사진·저장 */
+.hud{flex-wrap:nowrap;pointer-events:none}.hud>*{pointer-events:auto}
+.hud .pick{flex:none;max-width:none;padding:11px 14px;font-size:16px;font-weight:700}
+.wherebar{flex:1;min-width:0;text-align:center;font-size:17px;font-weight:800;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zoom{position:absolute;right:12px;top:74px;display:grid;gap:8px}
+.zoom button{width:50px;height:50px;padding:0;font-size:24px;line-height:1;touch-action:manipulation}
+.dock{position:absolute;left:0;right:0;bottom:0;display:grid;gap:8px;padding:0 0 10px;pointer-events:none}.dock>*{pointer-events:auto}
+.dock [hidden]{display:none}
+.dock .hint,.dock .tempnote{position:static;justify-self:center;max-width:none;pointer-events:none}
+.dock .hint{font-size:16px;font-weight:700;padding:9px 16px}
+.rooms{display:flex;gap:8px;overflow-x:auto;padding:2px 12px;scrollbar-width:none}.rooms::-webkit-scrollbar{display:none}
+.rooms button{flex:none;font-size:16px;font-weight:700;padding:12px 16px}
+.rooms button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.spot{margin:0 12px;background:#fff;border-radius:12px;padding:12px;display:flex;gap:8px;align-items:center;box-shadow:0 2px 10px rgba(20,32,46,.16)}
+.spot span{flex:1;min-width:0;font-size:15px;font-weight:700;line-height:1.35}.spot button{flex:none}.spot .primary{font-size:17px;padding:12px 16px}
+.photos{grid-template-columns:1fr 1fr}.photos .ph{aspect-ratio:4/3;font-size:18px}.photos .ph small{font-size:14px}
+.more{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}.more summary{font-weight:700;color:var(--sub);padding:8px 0}
+.sheet-foot{display:flex;gap:10px;padding:10px 16px calc(12px + var(--safe-b));background:#fff;border-top:1px solid var(--line)}
+.sheet-foot .primary{flex:1;font-size:18px;padding:14px}.sheet-foot [hidden]{display:none}

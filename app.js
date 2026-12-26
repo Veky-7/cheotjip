@@ -94,7 +94,7 @@ function blobToDataURL(b) { return new Promise(r => { const f = new FileReader()
 async function boot() {
   if (/KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent)) toast("카톡·네이버 안에서 열면 기록이 지워질 수 있어요. 사파리·크롬으로 열어 주세요");
   // 3D를 그리는 동안 눌러도 방이 제대로 잡히게, 목록·버튼을 먼저 채운다
-  $("#roomPick").innerHTML = ROOMS.map(r => `<option>${r}</option>`).join("");
+  $("#rooms").innerHTML = ROOMS.map(r => `<button data-r="${r}">${r === "발코니·실외기실" ? "발코니" : r}</button>`).join("");
   $("#f-room").innerHTML = ROOMS.map(r => `<option>${r}</option>`).join("");
   $("#cardGrid").innerHTML = CARDS.map(c => `<button data-c="${c.id}">${c.이름}</button>`).join("");
   bind();
@@ -103,7 +103,7 @@ async function boot() {
   persist().then(async ok => { if (ok === false && !(await DB.meta("persistWarned"))) { await DB.setMeta("persistWarned", 1); setTimeout(() => toast("기록은 이 폰에만 있어요 — 설정에서 백업 파일을 가끔 받아 두세요"), 1500); } });
   try {
     if (!document.createElement("canvas").getContext("webgl2") && !document.createElement("canvas").getContext("webgl")) throw new Error("webgl");
-    house = new House($("#stage"), onPick);
+    house = new House($("#stage"), onPick, onMode);
     house.renderer.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); no3d(); });
   } catch { no3d(); }
   house.setPins(pinsHere());
@@ -117,15 +117,10 @@ async function boot() {
 
 function bind() {
   document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => show(b.dataset.v));
-  $("#modeSeg").onclick = e => {
-    const m = e.target.dataset.m; if (!m) return;
-    [...$("#modeSeg").children].forEach(x => x.classList.toggle("on", x === e.target));
-    $("#roomPick").hidden = m !== "room";
-    if (m === "doll") house.dollView(); else house.roomView($("#roomPick").value);
-    house.setPins(pinsHere());
-    $("#hint").textContent = m === "doll" ? "벽·바닥·가구를 톡 누르면 그 자리에 하자를 기록해요" : "끌어서 둘러보고, 하자 자리를 톡 누르세요";
-  };
-  $("#roomPick").onchange = () => { house.roomView($("#roomPick").value); house.setPins(pinsHere()); };
+  $("#rooms").onclick = e => { const r = e.target.dataset.r; if (r) house.roomView(r); };
+  $("#back").onclick = () => house.dollView();
+  $("#zin").onclick = () => house.zoom(1.25); $("#zout").onclick = () => house.zoom(0.8);
+  $("#spotNo").onclick = clearSpot; $("#spotOk").onclick = () => { const p = spot; clearSpot(); if (p) newItem(p); };
   const setWho = async (w) => { who = w; await DB.setMeta("who", w); $("#who").textContent = w; [...$("#whoSeg").children].forEach(x => x.classList.toggle("on", x.dataset.w === w)); };
   $("#who").onclick = () => setWho(who === "A" ? "B" : "A");
   $("#whoSeg").onclick = e => e.target.dataset.w && setWho(e.target.dataset.w);
@@ -175,6 +170,17 @@ const pinsHere = () => items.filter(i => !i.plan || i.plan === PLAN_KEY);
 // ── 3D에서 톡
 function onPick(p) {
   if (p.pinId) return openSheet(items.find(i => i.id === p.pinId));
+  spot = p; $("#spotText").textContent = `${p.room} · ${p.where}`; $("#spot").hidden = false; $("#hint").hidden = true;      // 잘못 눌러도 되게 한 번 보여 주고 묻는다
+}
+let spot = null, mode = "doll";
+function clearSpot() { spot = null; $("#spot").hidden = true; $("#hint").hidden = mode !== "room"; house.clearMark?.(); }
+// 화면이 바뀔 때마다: 위에서 보는 중이면 방 고르기, 방 안이면 하자 자리 고르기
+function onMode(m, room) {
+  mode = m; $("#back").hidden = m === "doll"; $("#where").textContent = m === "doll" ? "방을 누르면 들어가요" : m === "top" ? `${room} — 누르면 들어가요` : room; $("#tempnote").hidden = m === "room";
+  [...$("#rooms").children].forEach(b => { const on = b.dataset.r === room; b.classList.toggle("on", on); if (on) b.scrollIntoView({ block: "nearest", inline: "center" }); });
+  spot = null; $("#spot").hidden = true; $("#hint").hidden = m !== "room"; if (house?.pins) house.setPins(pinsHere());
+}
+function newItem(p) {
   const it = { id: uid(), no: nextNo(), plan: PLAN_KEY, sticker: "", room: p.room, surf: p.surf, part: p.part, where: p.where, pos: p.pos,
                photos: {}, card: null, ai: null, kind: "지적", status: "미접수", memo: "", by: who, at: Date.now() };
   openSheet(it, true);
@@ -184,9 +190,9 @@ async function openSheet(it, isNew = false) {
   cur = JSON.parse(JSON.stringify(it)); cur._newPhotos = {}; cur._isNew = isNew;
   $("#sh-title").textContent = isNew ? "새 하자 기록" : `하자 ${cur.no}`;
   $("#f-no").value = cur.no; $("#f-sticker").value = cur.sticker || ""; $("#f-room").value = cur.room;
-  $("#f-where").textContent = `${cur.where || ""}${cur.part ? " · " + cur.part : ""}`;
+  $("#f-where").textContent = [cur.where, cur.part].filter((v, i, a) => v && a.indexOf(v) === i).join(" · ");
   $("#f-measure").value = cur.measure || ""; $("#f-kind").value = cur.kind; $("#f-status").value = cur.status; $("#f-memo").value = cur.memo || "";
-  $("#aiOut").innerHTML = ""; $("#sh-del").hidden = isNew;
+  $("#aiOut").innerHTML = ""; $("#sh-del").hidden = isNew; $("#more").open = !isNew;
   photoUrls.forEach(u => URL.revokeObjectURL(u)); photoUrls = [];
   for (const ph of document.querySelectorAll(".ph")) {
     ph.style.backgroundImage = ""; ph.classList.remove("has"); ph.querySelector(".mkb")?.remove();
