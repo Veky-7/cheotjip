@@ -41,6 +41,7 @@
       </div>
       <div id="list"></div>
       <button class="primary wide" id="toXi">자이홈에 옮겨 적기 시작</button>
+      <button class="wide" id="zip">제출 묶음 받기 (사진 + 목록 · ZIP)</button>
     </section>
 
     <section id="v-report" class="view">
@@ -106,6 +107,8 @@
         <div class="ph" data-k="x2"><span>추가</span><input type="file" accept="image/*" capture="environment"></div>
       </div>
 
+      <p class="fine">사진을 찍은 뒤 「표시」를 누르면 하자 자리에 동그라미·화살표를 그릴 수 있어요.</p>
+
       <button id="ai" class="primary wide">AI로 하자 확인하기</button>
       <div id="aiOut"></div>
 
@@ -115,6 +118,14 @@
       <div class="grid2">
         <label>구분<select id="f-kind"><option>지적</option><option>확인 필요</option></select></label>
         <label>상태<select id="f-status"><option>미접수</option><option>접수완료</option><option>처리중</option><option>처리완료</option><option>오접수</option></select></label>
+      </div>
+      <div id="re" class="dcard" hidden>
+        <div class="dhead"><b>재점검</b><span class="tag ghost" id="re-tag"></span></div>
+        <div class="cmp">
+          <div><small>처음</small><div class="ph0" id="re-before"></div></div>
+          <div><small>보수 후</small><div class="ph" data-k="after"><span>같은 자리를<br>다시 찍기</span><input type="file" accept="image/*" capture="environment"></div></div>
+        </div>
+        <div class="seg big" id="reSeg"><button data-r="고쳐짐">고쳐졌어요</button><button data-r="안 고쳐짐">아직이에요</button></div>
       </div>
       <label>실측값<input id="f-measure" placeholder="예: 문틀 틈 6mm · 타일 단차 2mm (줄자·자로 잰 값)"></label>
       <label>메모<textarea id="f-memo" rows="2" placeholder="말로 적어도 돼요 (키보드 마이크)"></textarea></label>
@@ -138,6 +149,13 @@
     <div class="sheet-top"><b>점검표</b><button id="ck-close" class="x">닫기</button></div>
     <div class="sheet-body" id="ck-body"></div>
   </div>
+</div>
+
+<!-- 사진 위에 표시 -->
+<div id="mk" class="mk" hidden>
+  <div class="mk-top"><div class="seg" id="mkSeg"><button data-t="o" class="on">동그라미</button><button data-t="a">화살표</button></div><button id="mk-undo">되돌리기</button></div>
+  <div class="mk-stage"><canvas id="mk-c"></canvas></div>
+  <div class="mk-top"><button id="mk-cancel">취소</button><button id="mk-ok" class="primary">표시 넣기</button></div>
 </div>
 
 <div id="toast"></div>

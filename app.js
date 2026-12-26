@@ -38,12 +38,67 @@ async function shrink(file, max = 1600, q = 0.85) {
   c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
   return new Promise(r => c.toBlob(r, "image/jpeg", q));
 }
+// ── 사진 위 표시: 원본은 그대로 두고 표시(0~1 비율 좌표)만 따로 저장 → 보여 줄 때 겹쳐 그린다
+function drawMarks(g, w, h, marks) {
+  const lw = Math.max(w, h) * 0.008; g.lineCap = g.lineJoin = "round";
+  for (const [t, x1, y1, x2, y2] of marks) {
+    const a = x1 * w, b = y1 * h, c = x2 * w, d = y2 * h;
+    for (const [col, k] of [["#ffffff", 2], ["#e5484d", 1]]) {              // 흰 테두리 → 빨강: 어두운 사진에서도 보이게
+      g.strokeStyle = col; g.lineWidth = lw * k; g.beginPath();
+      if (t === "o") g.ellipse((a + c) / 2, (b + d) / 2, Math.abs(c - a) / 2, Math.abs(d - b) / 2, 0, 0, 7);
+      else { const an = Math.atan2(d - b, c - a), n = Math.min(Math.hypot(c - a, d - b) * 0.45, lw * 6);
+        g.moveTo(a, b); g.lineTo(c, d); g.moveTo(c - n * Math.cos(an - 0.5), d - n * Math.sin(an - 0.5)); g.lineTo(c, d); g.lineTo(c - n * Math.cos(an + 0.5), d - n * Math.sin(an + 0.5)); }
+      g.stroke();
+    }
+  }
+}
+async function marked(blob, marks) {
+  if (!blob || !marks?.length) return blob;
+  try {
+    const im = await loadImg(blob), c = document.createElement("canvas"); c.width = im.width; c.height = im.height;
+    const g = c.getContext("2d"); g.drawImage(im, 0, 0); drawMarks(g, c.width, c.height, marks);
+    return await new Promise(r => c.toBlob(b => r(b || blob), "image/jpeg", 0.88));
+  } catch { return blob; }
+}
+// 기록의 사진 한 장(표시 포함)
+async function photoOf(it, slot) { const k = it.photos?.[slot]; return k ? marked(await DB.photo(k), it.marks?.[slot]) : null; }
+async function openMark(slot) {
+  const it = cur, key = it.photos[slot], blob = it._newPhotos[key] || await DB.photo(key); if (!blob) return;
+  let im; try { im = await loadImg(blob); } catch { return toast("이 사진을 열 수 없어요"); }
+  const c = $("#mk-c"), g = c.getContext("2d"); c.width = im.width; c.height = im.height;
+  let marks = [...(it.marks?.[slot] || [])], tool = "o", from = null, live = null;
+  const draw = () => { g.drawImage(im, 0, 0, c.width, c.height); drawMarks(g, c.width, c.height, live ? [...marks, live] : marks); };
+  const at = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height].map(v => +Math.min(1, Math.max(0, v)).toFixed(4)); };
+  const seg = () => [...$("#mkSeg").children].forEach(b => b.classList.toggle("on", b.dataset.t === tool));
+  c.onpointerdown = e => { c.setPointerCapture(e.pointerId); from = at(e); };
+  c.onpointermove = e => { if (from) { live = [tool, ...from, ...at(e)]; draw(); } };
+  c.onpointercancel = () => { from = live = null; draw(); };
+  c.onpointerup = e => {
+    if (!from) return; const [x, y] = from, [u, v] = at(e), q = c.width / c.height;
+    if (Math.hypot(u - x, v - y) < 0.03) { const r = 0.09; marks.push(tool === "o" ? ["o", x - r, y - r * q, x + r, y + r * q] : ["a", Math.min(1, x + 0.2), Math.max(0, y - 0.2 * q), x, y]); }   // 톡: 기본 크기
+    else marks.push([tool, x, y, u, v]);
+    from = live = null; draw();
+  };
+  $("#mkSeg").onclick = e => { if (e.target.dataset.t) { tool = e.target.dataset.t; seg(); } };
+  $("#mk-undo").onclick = () => { marks.pop(); draw(); };
+  $("#mk-cancel").onclick = () => { $("#mk").hidden = true; };
+  $("#mk-ok").onclick = async () => {
+    it.marks = { ...it.marks, [slot]: marks.slice(0, 20) }; $("#mk").hidden = true;
+    if (cur === it) { await setThumb(document.querySelector(`.ph[data-k="${slot}"]`), blob); drawRe(); }
+  };
+  seg(); draw(); $("#mk").hidden = false;
+}
 function blobToDataURL(b) { return new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); }); }
 
 // ── 시작
 async function boot() {
   if (/KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent)) toast("카톡·네이버 안에서 열면 기록이 지워질 수 있어요. 사파리·크롬으로 열어 주세요");
-  who = (await DB.meta("who")) || "A"; $("#who").textContent = who;
+  // 3D를 그리는 동안 눌러도 방이 제대로 잡히게, 목록·버튼을 먼저 채운다
+  $("#roomPick").innerHTML = ROOMS.map(r => `<option>${r}</option>`).join("");
+  $("#f-room").innerHTML = ROOMS.map(r => `<option>${r}</option>`).join("");
+  $("#cardGrid").innerHTML = CARDS.map(c => `<button data-c="${c.id}">${c.이름}</button>`).join("");
+  bind();
+  who = (await DB.meta("who")) || "A"; $("#who").textContent = who; [...$("#whoSeg").children].forEach(x => x.classList.toggle("on", x.dataset.w === who));
   items = (await DB.all()) || [];
   persist().then(async ok => { if (ok === false && !(await DB.meta("persistWarned"))) { await DB.setMeta("persistWarned", 1); setTimeout(() => toast("기록은 이 폰에만 있어요 — 설정에서 백업 파일을 가끔 받아 두세요"), 1500); } });
   try {
@@ -56,11 +111,8 @@ async function boot() {
   for (const k of ["apt", "unit", "date", "with"]) { const el = $("#h-" + k); if (el) { el.value = home[k] || ""; el.onchange = async () => { home[k] = el.value.trim(); await DB.setMeta("home", home); }; } }
   const pp = $("#planPick"); pp.innerHTML = PLAN_ORDER.map(k => `<option value="${k}"${k === PLAN_KEY ? " selected" : ""}>84㎡ ${k}타입</option>`).join("");
   pp.onchange = () => { setPlan(pp.value); location.reload(); };
-  $("#tempnote").textContent = `84㎡ ${PLAN_KEY}타입 확장형 · 분양 안내 평면도 기준 · 치수는 그림에서 잰 값`;
-  $("#roomPick").innerHTML = ROOMS.map(r => `<option>${r}</option>`).join("");
-  $("#f-room").innerHTML = ROOMS.map(r => `<option>${r}</option>`).join("");
-  $("#cardGrid").innerHTML = CARDS.map(c => `<button data-c="${c.id}">${c.이름}</button>`).join("");
-  bind(); refresh();
+  $("#tempnote").textContent = `${PLANS[PLAN_KEY].label} · 치수는 추정값`;
+  refresh();
 }
 
 function bind() {
@@ -77,8 +129,7 @@ function bind() {
   const setWho = async (w) => { who = w; await DB.setMeta("who", w); $("#who").textContent = w; [...$("#whoSeg").children].forEach(x => x.classList.toggle("on", x.dataset.w === w)); };
   $("#who").onclick = () => setWho(who === "A" ? "B" : "A");
   $("#whoSeg").onclick = e => e.target.dataset.w && setWho(e.target.dataset.w);
-  [...$("#whoSeg").children].forEach(x => x.classList.toggle("on", x.dataset.w === who));
-
+  
   $("#sh-close").onclick = closeSheet; $("#sh-save").onclick = save; $("#sh-del").onclick = del;
   $("#ai").onclick = runAI;
   $("#cardGrid").onclick = e => { const c = e.target.dataset.c; if (c) { cur.card = c; cur.ai = cur.ai && cur.ai.card === c ? cur.ai : null; drawCard(); e.target.closest("details").open = false; } };
@@ -88,9 +139,13 @@ function bind() {
       let blob; try { blob = await shrink(f); } catch { e.target.value = ""; return toast("이 사진을 열 수 없어요. 카메라 설정을 「호환성 우선(JPG)」으로 바꾸거나 다시 찍어 주세요"); }
       const key = `${cur.id}_${ph.dataset.k}`;
       cur._newPhotos[key] = blob; cur.photos[ph.dataset.k] = key; cur.shot = cur.shot || {}; cur.shot[ph.dataset.k] = f.lastModified || Date.now();
-      setThumb(ph, blob); e.target.value = "";
+      if (cur.marks) delete cur.marks[ph.dataset.k];                       // 새 사진이면 옛 표시는 버린다
+      setThumb(ph, blob); drawRe(); e.target.value = "";
     };
   });
+  $("#f-status").onchange = () => { cur.status = $("#f-status").value; if (cur.status === "미접수" || cur.status === "오접수") delete cur.re; drawRe(); };
+  $("#reSeg").onclick = e => { const r = e.target.dataset.r; if (!r) return; cur.re = r; cur.reAt = Date.now(); cur.status = $("#f-status").value = r === "고쳐짐" ? "처리완료" : "처리중"; drawRe(); drawCard(); };
+  $("#zip").onclick = makeZip;
   $("#filter").onclick = e => { if (e.target.dataset.f) { filter = e.target.dataset.f; drawList(); } };
   $("#list").onclick = e => { const id = e.target.closest("[data-id]")?.dataset.id; if (id) openSheet(items.find(i => i.id === id)); };
   $("#toXi").onclick = openXi; $("#xi-close").onclick = () => $("#xi").hidden = true;
@@ -134,12 +189,25 @@ async function openSheet(it, isNew = false) {
   $("#aiOut").innerHTML = ""; $("#sh-del").hidden = isNew;
   photoUrls.forEach(u => URL.revokeObjectURL(u)); photoUrls = [];
   for (const ph of document.querySelectorAll(".ph")) {
-    ph.style.backgroundImage = ""; ph.classList.remove("has");
+    ph.style.backgroundImage = ""; ph.classList.remove("has"); ph.querySelector(".mkb")?.remove();
     const k = cur.photos[ph.dataset.k]; if (k) { const b = await DB.photo(k); if (b) setThumb(ph, b); }
   }
-  drawCard(); $("#sheet").hidden = false;
+  drawRe(); drawCard(); $("#sheet").hidden = false;
 }
-function setThumb(ph, blob) { const u = URL.createObjectURL(blob); photoUrls.push(u); ph.style.backgroundImage = `url(${u})`; ph.classList.add("has"); }
+async function setThumb(ph, blob) {
+  const slot = ph.dataset.k, u = URL.createObjectURL(await marked(blob, cur?.marks?.[slot])); photoUrls.push(u);
+  ph.style.backgroundImage = `url(${u})`; ph.classList.add("has");
+  if (!ph.querySelector(".mkb")) { const b = document.createElement("button"); b.className = "mkb"; b.textContent = "표시"; b.onclick = () => openMark(slot); ph.append(b); }
+}
+// 재점검 칸: 접수한 뒤에만 보인다 · 처음 사진과 보수 후 사진을 나란히
+async function drawRe() {
+  const it = cur, on = !["미접수", "오접수"].includes(it.status) || !!it.photos.after; $("#re").hidden = !on; if (!on) return;
+  $("#re-tag").textContent = it.re ? `${it.re} · ${new Date(it.reAt).toLocaleDateString("ko-KR")}` : "아직 확인 전";
+  [...$("#reSeg").children].forEach(b => b.classList.toggle("on", b.dataset.r === it.re));
+  const slot = it.photos.near ? "near" : "far", key = it.photos[slot];
+  const b = key && await marked(it._newPhotos[key] || await DB.photo(key), it.marks?.[slot]); if (cur !== it) return;
+  if (b) { const u = URL.createObjectURL(b); photoUrls.push(u); $("#re-before").style.backgroundImage = `url(${u})`; } else $("#re-before").style.backgroundImage = "";
+}
 function closeSheet() { $("#sheet").hidden = true; cur = null; }
 
 async function runAI() {
@@ -188,7 +256,7 @@ function drawCard() {
   const alt = box.querySelector("[data-alt]"); if (alt) alt.onclick = () => { cur.card = alt.dataset.alt; drawCard(); };
 }
 function xiFields(it, c, room) {
-  const req = `${c.요청}${it.sticker ? ` (스티커 ${it.sticker}번)` : ""} · 위치: ${it.where || ""}`;
+  const req = `${it.re === "안 고쳐짐" ? "[재점검] 보수 후에도 남아 있어 다시 요청합니다. " : ""}${c.요청}${it.sticker ? ` (스티커 ${it.sticker}번)` : ""} · 위치: ${it.where || ""}`;
   return [["방", room], ["부위", c.부위 !== "기타" ? c.부위 : (it.part || "기타")], ["하자 유형", c.유형], ["요청 내용", req]];
 }
 async function copy(v) { try { await navigator.clipboard.writeText(v); toast("복사했어요 — 자이홈 칸에 붙여 넣으세요"); } catch { prompt("복사해서 쓰세요", v); } }
@@ -210,20 +278,21 @@ async function del() {
 }
 
 // ── 목록
-const STATUSES = ["전체", "미접수", "접수완료", "처리중", "처리완료", "오접수"];
+const STATUSES = ["전체", "재점검할 것", "안 고쳐짐", "미접수", "접수완료", "처리중", "처리완료", "오접수"];
+const inFilter = (i, f) => f === "전체" || (f === "재점검할 것" ? ["접수완료", "처리중"].includes(i.status) && !i.re : f === "안 고쳐짐" ? i.re === f : i.status === f);
 async function drawList() {
   const by = s => items.filter(i => i.status === s).length;
-  $("#stat").innerHTML = `<b>${items.length}</b>건 · 미접수 ${by("미접수")} · 처리완료 ${by("처리완료")}`;
+  $("#stat").innerHTML = `<b>${items.length}</b>건 · 미접수 ${by("미접수")} · 처리완료 ${by("처리완료")} · 안 고쳐짐 ${items.filter(i => i.re === "안 고쳐짐").length}`;
   $("#filter").innerHTML = STATUSES.map(s => `<button data-f="${s}" class="${s === filter ? "on" : ""}">${s}</button>`).join("");
-  const shown = items.filter(i => filter === "전체" || i.status === filter);
+  const shown = items.filter(i => inFilter(i, filter));
   const groups = ROOMS.map(r => [r, shown.filter(i => i.room === r)]).filter(g => g[1].length);
   $("#list").innerHTML = groups.length ? groups.map(([r, arr]) => `<h4>${esc(r)} <small>${arr.length}</small></h4>` + arr.sort((a, b) => a.no.localeCompare(b.no)).map(i => `
-    <div class="li" data-id="${esc(i.id)}"><div class="th" data-ph="${esc(i.photos.near || i.photos.far || "")}"></div>
+    <div class="li" data-id="${esc(i.id)}"><div class="th" data-ph="${esc(i.id)}"></div>
       <div class="lt"><b>${esc(i.no)}${i.sticker ? ` · 스티커 ${esc(i.sticker)}` : ""}</b><span>${CARD[i.card]?.이름 || "카드 미선택"} · ${esc(i.where || "")}</span></div>
-      <span class="st s-${st(i)}">${st(i)}</span></div>`).join("")).join("")
-    : `<div class="empty">아직 기록이 없어요. 「3D 우리 집」에서 하자 자리를 톡 눌러 시작하세요.</div>`;
+      <span class="st s-${i.re === "안 고쳐짐" ? "미접수" : st(i)}">${i.re === "안 고쳐짐" ? i.re : st(i)}</span></div>`).join("")).join("")
+    : items.length ? `<div class="empty">「${filter}」에 해당하는 기록이 없어요.</div>` : `<div class="empty">아직 기록이 없어요. 「3D 우리 집」에서 하자 자리를 톡 눌러 시작하세요.</div>`;
   listUrls.forEach(u => URL.revokeObjectURL(u)); listUrls = [];
-  for (const th of document.querySelectorAll("#list .th")) { const k = th.dataset.ph; if (k) { const b = await DB.photo(k); if (b) { const u = URL.createObjectURL(b); listUrls.push(u); th.style.backgroundImage = `url(${u})`; } } }
+  for (const th of document.querySelectorAll("#list .th")) { const k = th.dataset.ph; const it = items.find(x => x.id === k); if (it) { const b = await photoOf(it, it.photos.near ? "near" : "far"); if (b) { const u = URL.createObjectURL(b); listUrls.push(u); th.style.backgroundImage = `url(${u})`; } } }
 }
 
 // ── 자이홈 옮겨 적기: 미접수만 한 건씩
@@ -236,8 +305,10 @@ function openXi() {
     $("#xi-body").innerHTML = `<p class="muted">${k + 1} / ${todo.length} · 자이홈에서 「하자 접수」를 열고 아래 순서대로 넣으세요. 사진은 멀리 1장 + 가까이 1장이 필수예요.</p>
       <div class="dcard"><div class="dhead"><b>${esc(it.no)} ${c.이름}</b></div>
       <div class="xi">${xiFields(it, c, it.room).map(([a, v]) => `<button class="copy" data-v="${esc(v)}"><small>${a}</small>${esc(v)}</button>`).join("")}</div></div>
+      <div class="row" style="margin-top:12px">${Object.keys(SLOT).filter(s => it.photos[s]).map(s => `<button data-s="${s}">${SLOT[s]} 사진 저장</button>`).join("")}</div>
       <div class="row end"><button id="xi-skip">다음에</button><button id="xi-done" class="primary">자이홈에 넣었어요 (접수완료)</button></div>`;
     $("#xi-body").querySelectorAll(".copy").forEach(b => b.onclick = () => copy(b.dataset.v));
+    $("#xi-body").querySelectorAll("[data-s]").forEach(b => b.onclick = async () => { const f = await photoOf(it, b.dataset.s); if (f) savePhoto(f, fileName(it, b.dataset.s)); });
     $("#xi-skip").onclick = () => { k++; draw(); };
     $("#xi-done").onclick = async () => { it.status = "접수완료"; it.upd = Date.now(); await DB.put(it); k++; refresh(); draw(); };
   };
@@ -250,14 +321,53 @@ async function drawReport() {
   listUrls.forEach(u => URL.revokeObjectURL(u)); listUrls = [];
   const rows = await Promise.all([...items].sort((a, b) => a.no.localeCompare(b.no)).map(async i => {
     const imgs = [];
-    for (const k of ["far", "near"]) { const key = i.photos[k]; if (key) { const b = await DB.photo(key); if (b) { const u = URL.createObjectURL(b); listUrls.push(u); imgs.push(u); } } }
+    for (const k of ["far", "near", "after"]) { const b = await photoOf(i, k); if (b) { const u = URL.createObjectURL(b); listUrls.push(u); imgs.push([u, SLOT[k]]); } }
     const c = CARD[i.card];
     return `<div class="rp"><div class="rp-h"><b>${esc(i.no)}</b>${i.sticker ? ` · 스티커 ${esc(i.sticker)}` : ""} · ${esc(i.room)} · ${c?.이름 || "카드 미선택"} <span class="st s-${st(i)}">${st(i)}</span></div>
-      <div class="rp-b"><div class="rp-i">${imgs.map(u => `<img src="${u}">`).join("")}</div>
-      <div class="rp-t"><p>위치: ${esc(i.where || "")}</p>${c ? `<p>법 기준: ${c.법[0]} ${c.법[1]}</p><p>조치: ${c.조치[0]} ${c.조치[1]}</p>` : ""}${i.measure ? `<p>실측: ${esc(i.measure)}</p>` : ""}${i.memo ? `<p>메모: ${esc(i.memo)}</p>` : ""}<p class="fine">${esc(i.kind)} · 기록 ${new Date(+i.at || 0).toLocaleString("ko-KR")}${i.ai ? " · AI 의견 참고" : ""}</p></div></div></div>`;
+      <div class="rp-b"><div class="rp-i">${imgs.map(([u, n]) => `<figure><img src="${u}"><figcaption>${n}</figcaption></figure>`).join("")}</div>
+      <div class="rp-t"><p>위치: ${esc(i.where || "")}</p>${c ? `<p>법 기준: ${c.법[0]} ${c.법[1]}</p><p>조치: ${c.조치[0]} ${c.조치[1]}</p>` : ""}${i.measure ? `<p>실측: ${esc(i.measure)}</p>` : ""}${i.memo ? `<p>메모: ${esc(i.memo)}</p>` : ""}${i.re ? `<p>재점검: <b>${esc(i.re)}</b> (${new Date(+i.reAt || 0).toLocaleDateString("ko-KR")})</p>` : ""}<p class="fine">${esc(i.kind)} · 기록 ${new Date(+i.at || 0).toLocaleString("ko-KR")}${i.ai ? " · AI 의견 참고" : ""}</p></div></div></div>`;
   }));
   $("#report").innerHTML = `<div class="rcover">${shot ? `<img src="${shot}">` : ""}<div><h2>사전점검 보고서</h2><p>${esc(home.apt || "영통자이센트럴파크 " + PLANS[PLAN_KEY].label)}${home.unit ? " · " + esc(home.unit) : ""}</p><p>점검일 ${esc(home.date || new Date().toLocaleDateString("ko-KR"))}${home.with ? " · 점검자 " + esc(home.with) : ""}</p><p>점검표 ${checkRate()}</p><p>하자 ${items.length}건 · 미접수 ${items.filter(i => i.status === "미접수").length} · 처리완료 ${items.filter(i => i.status === "처리완료").length}</p></div></div>${rows.join("") || `<div class="empty">기록이 없어요.</div>`}
    <p class="fine">AI 의견은 참고용이며 법적 판정이 아닙니다. 기준: 국토교통부 고시 제2026-360호.</p>`;
+}
+
+// ── 제출 묶음: 표시가 들어간 사진 + 엑셀에서 열리는 목록을 ZIP 하나로 (압축 없이 담기 — 사진은 이미 줄어 있다)
+const SLOT = { far: "멀리", near: "가까이", x1: "추가1", x2: "추가2", after: "보수후" };
+const fileName = (i, s) => `${i.no}_${i.room}_${CARD[i.card]?.이름 || "하자"}_${SLOT[s]}.jpg`.replace(/[\\/:*?"<>|\s]+/g, "-");
+function download(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+async function savePhoto(blob, name) {          // 아이폰은 공유 창의 「이미지 저장」으로 사진첩에 넣는다
+  const f = new File([blob], name, { type: "image/jpeg" });
+  if (/iPhone|iPad|Android/i.test(navigator.userAgent) && navigator.canShare?.({ files: [f] })) { try { return await navigator.share({ files: [f] }); } catch (e) { if (e.name === "AbortError") return; } }
+  download(blob, name);
+}
+const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+function crc32(u) { let c = 0xffffffff; for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+async function zipBlob(files) {
+  const out = [], dir = []; let off = 0, dirLen = 0; const d = new Date();
+  const time = d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1, date = d.getFullYear() - 1980 << 9 | d.getMonth() + 1 << 5 | d.getDate();
+  for (const [name, blob] of files) {
+    const nm = new TextEncoder().encode(name), u = new Uint8Array(await blob.arrayBuffer()), crc = crc32(u);
+    const head = central => { const v = new DataView(new ArrayBuffer(central ? 46 : 30)); let p = 0; const w2 = x => { v.setUint16(p, x, true); p += 2; }, w4 = x => { v.setUint32(p, x, true); p += 4; };
+      w4(central ? 0x02014b50 : 0x04034b50); if (central) w2(20); w2(20); w2(0x800); w2(0); w2(time); w2(date); w4(crc); w4(u.length); w4(u.length); w2(nm.length); w2(0);
+      if (central) { w2(0); w2(0); w2(0); w4(0); w4(off); } return v; };
+    dir.push(head(true), nm); dirLen += 46 + nm.length; out.push(head(false), nm, blob); off += 30 + nm.length + u.length;
+  }
+  const e = new DataView(new ArrayBuffer(22)); e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, dirLen, true); e.setUint32(16, off, true);
+  return new Blob([...out, ...dir, e], { type: "application/zip" });
+}
+async function makeZip() {
+  if (!items.length) return toast("아직 기록이 없어요");
+  toast("제출 묶음을 만들고 있어요…");
+  const q = v => { let t = String(v ?? ""); if (/^[=+\-@]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
+  const rows = [["번호", "스티커", "방", "부위", "하자", "위치", "요청 내용", "법 기준", "실측", "메모", "구분", "상태", "재점검", "사진"]], files = [], used = new Set();
+  for (const i of [...items].sort((a, b) => a.no.localeCompare(b.no))) {
+    const c = CARD[i.card], f = c ? xiFields(i, c, i.room) : null, names = [];
+    for (const s of Object.keys(SLOT)) { const b = await photoOf(i, s); if (!b) continue; let n = fileName(i, s), k = 2; while (used.has(n)) n = fileName(i, s).replace(".jpg", `(${k++}).jpg`); used.add(n); names.push(n); files.push(["사진/" + n, b]); }
+    rows.push([i.no, i.sticker, i.room, f ? f[1][1] : i.part, c?.이름, i.where, f ? f[3][1] : "", c ? `${c.법[0]} ${c.법[1]}` : "", i.measure, i.memo, i.kind, st(i), i.re, names.join(" / ")]);
+  }
+  files.unshift(["하자목록.csv", new Blob(["\ufeff" + rows.map(r => r.map(q).join(",")).join("\r\n")])]);
+  download(await zipBlob(files), `첫집점검_제출묶음_${new Date().toLocaleDateString("sv")}.zip`);
+  toast(`하자 ${items.length}건 · 사진 ${files.length - 1}장을 담았어요`);
 }
 
 // ── 백업·합치기
@@ -296,9 +406,13 @@ async function importFile(e) {
 function clean(r) {
   if (!r || typeof r !== "object" || typeof r.id !== "string" || !/^[\w-]{4,80}$/.test(r.id)) return null;
   const s = (v, n = 300) => String(v ?? "").slice(0, n);
-  const photos = {}; for (const k of ["far", "near", "x1", "x2"]) if (typeof r.photos?.[k] === "string") photos[k] = s(r.photos[k], 120);
+  const photos = {}; const marks = {};
+  for (const k of ["far", "near", "x1", "x2", "after"]) {
+    if (typeof r.photos?.[k] === "string") photos[k] = s(r.photos[k], 120);
+    if (Array.isArray(r.marks?.[k])) marks[k] = r.marks[k].filter(m => Array.isArray(m) && m.length === 5 && ["o", "a"].includes(m[0]) && m.slice(1).every(Number.isFinite)).slice(0, 20);
+  }
   return { id: r.id, no: s(r.no, 20), plan: PLANS[r.plan] ? r.plan : undefined, sticker: s(r.sticker, 20), room: ROOMS.includes(r.room) ? r.room : ROOMS[0], surf: s(r.surf, 10), part: s(r.part, 20),
-    where: s(r.where, 120), pos: Array.isArray(r.pos) && r.pos.length === 3 && r.pos.every(Number.isFinite) ? r.pos : null, photos,
+    where: s(r.where, 120), pos: Array.isArray(r.pos) && r.pos.length === 3 && r.pos.every(Number.isFinite) ? r.pos : null, photos, marks, re: ["고쳐짐", "안 고쳐짐"].includes(r.re) ? r.re : undefined, reAt: +r.reAt || undefined,
     card: CARD[r.card] ? r.card : null, ai: r.ai && CARD[r.ai.card] ? { card: r.ai.card, confidence: +r.ai.confidence || 0, seen: s(r.ai.seen, 200), where: s(r.ai.where, 80), alt: CARD[r.ai.alt] ? r.ai.alt : "none" } : null,
     kind: ["지적", "확인 필요"].includes(r.kind) ? r.kind : "지적", status: STATUS_OK.includes(r.status) ? r.status : "미접수",
     memo: s(r.memo, 1000), measure: s(r.measure, 60), by: s(r.by, 2), at: +r.at || Date.now(), upd: +r.upd || +r.at || Date.now() };

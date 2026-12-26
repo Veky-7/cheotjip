@@ -17,6 +17,20 @@ const WINS = CUR.wins;
 const W = CUR.W, D = CUR.D, CX = W / 2, CZ = D / 2;
 const DIRNAME = { S: "남쪽", N: "북쪽", W: "서쪽", E: "동쪽" };
 const near = (a, b) => Math.abs(a - b) < 0.02;
+// 벽 없이 이어진 곳(분양 평면도 C·B·A 공통): 거실·주방·복도는 한 공간, 현관은 복도로 트임
+// 같은 이름 칸이라도 현관·다용도실·발코니의 나머지 칸은 설비 기둥·따로 막힌 칸이라 열지 않는다
+const LDK = new Set(["거실", "주방", "복도"]), MERGE = new Set(["안방", "베타룸"]);
+const isOpen = (a, b) => (LDK.has(a) && LDK.has(b)) || (a === b && MERGE.has(a)) || (a === "현관" && b === "복도") || (a === "복도" && b === "현관");
+// 벽 한 면에서 트인 구간을 뺀 나머지 [시작, 끝] 들
+function solidParts(name, dk, line, a, b) {
+  const side = { S: [4, 1, 3], N: [2, 1, 3], W: [3, 2, 4], E: [1, 2, 4] }[dk];   // 맞은편 칸의 [맞닿는 변, 시작, 끝]
+  let parts = [[a, b]];
+  for (const q of PLAN) {
+    if (!isOpen(name, q[0]) || !near(q[side[0]], line)) continue;
+    parts = parts.flatMap(([s, e]) => [[s, Math.min(e, q[side[1]])], [Math.max(s, q[side[2]]), e]].filter(p => p[1] - p[0] > 0.05));
+  }
+  return parts;
+}
 // 이 방 벽(방향·벽선·범위)에 걸린 창
 function winsOn(name, dir, line, a, b) { return WINS.filter(w => w[0] === dir && w[4] === name && near(w[1], line) && w[2] > a && w[2] < b); }
 
@@ -127,22 +141,25 @@ export class House {
 
       // 벽 4면(방마다 안쪽 면) — 이름: 남(창)/북/서/동
       const sides = [
-        ["S", x0 + w / 2, z0 + T / 2, w, 0, z0, x0, x1], ["N", x0 + w / 2, z1 - T / 2, w, 0, z1, x0, x1],
-        ["W", x0 + T / 2, z0 + d / 2, d, 1, x0, z0, z1], ["E", x1 - T / 2, z0 + d / 2, d, 1, x1, z0, z1]
+        ["S", x0 + w / 2, z0 + T / 2, 0, z0, x0, x1], ["N", x0 + w / 2, z1 - T / 2, 0, z1, x0, x1],
+        ["W", x0 + T / 2, z0 + d / 2, 1, x0, z0, z1], ["E", x1 - T / 2, z0 + d / 2, 1, x1, z0, z1]
       ];
-      for (const [dk, cx, cz, len, rot, line, a, b] of sides) {
+      for (const [dk, cx, cz, rot, line, a, b] of sides) {
         const dir = DIRNAME[dk], ws = winsOn(name, dk, line, a, b);
         const kind = wet && !entry ? "walltile" : "paper";
-        const m = this.mat(kind, len, WALL_H);
-        const wall = new THREE.Mesh(new THREE.BoxGeometry(rot ? T : len, WALL_H, rot ? len : T), m);
-        wall.position.set(cx, WALL_H / 2, cz); wall.castShadow = true; wall.receiveShadow = true;
+        for (const [s0, s1] of solidParts(name, dk, line, a, b)) {
+        const L = s1 - s0, mid = (s0 + s1) / 2, wx = rot ? cx : mid, wz = rot ? mid : cz;
+        const m = this.mat(kind, L, WALL_H);
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(rot ? T : L, WALL_H, rot ? L : T), m);
+        wall.position.set(wx, WALL_H / 2, wz); wall.castShadow = true; wall.receiveShadow = true;
         wall.userData = { room: name, surf: "벽", dir: ws.length ? dir + "(창)" : dir, part: wet && !entry ? "타일" : "도배", box: [x0, z0, x1, z1], rot };
         this.walls.add(wall); this.pickables.push(wall);
         // 걸레받이
         if (!wet || entry) {
-          const sk = new THREE.Mesh(new THREE.BoxGeometry(rot ? T + 0.02 : len - 0.02, 0.08, rot ? len - 0.02 : T + 0.02), new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.5 }));
-          sk.position.set(cx, 0.04, cz); sk.userData = { ...wall.userData, part: "걸레받이", skirt: true };
+          const sk = new THREE.Mesh(new THREE.BoxGeometry(rot ? T + 0.02 : L - 0.02, 0.08, rot ? L - 0.02 : T + 0.02), new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.5 }));
+          sk.position.set(wx, 0.04, wz); sk.userData = { ...wall.userData, part: "걸레받이", skirt: true };
           this.walls.add(sk); this.pickables.push(sk);
+        }
         }
         for (const wn of ws) this._window(dk, rot ? cx : wn[2], rot ? wn[2] : cz, wn[3], name);
       }
@@ -187,9 +204,9 @@ export class House {
   dollView() {
     this.mode = "doll"; this.walls.scale.y = DOLL; this.ceilings.visible = false;
     this.host.classList.remove("inroom"); this.camera.fov = 42; this.camera.updateProjectionMatrix();
-    const far = this.camera.aspect < 0.8 ? 1.95 : 1.0;
+    const far = Math.max(1, 1.95 * (0.56 / this.camera.aspect) * (W / 11.8));   // 좁은 화면·넓은 타입일수록 멀리서
     this.camera.position.set(CX + 1.2 * far, 12.5 * far, -7.5 * far); this.controls.target.set(CX, 0, CZ + 0.4);
-    Object.assign(this.controls, { minDistance: 6, maxDistance: 40, maxPolarAngle: 1.25, minPolarAngle: 0.15, enablePan: true });
+    Object.assign(this.controls, { minDistance: 6, maxDistance: 60, maxPolarAngle: 1.25, minPolarAngle: 0.15, enablePan: true });
     this.controls.update(); this.render();
   }
   roomView(name) {
