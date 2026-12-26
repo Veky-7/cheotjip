@@ -1,5 +1,6 @@
 // 첫집점검 — 화면·기록·AI
 import { House, PLAN } from "./house.js";
+import { PLANS, PLAN_ORDER, PLAN_KEY, setPlan } from "./plans.js";
 import { DB, persist, usage } from "./db.js";
 
 const AI_URL = "https://cheotjip-ai.ys-jung86.workers.dev/diagnose";
@@ -50,9 +51,12 @@ async function boot() {
     house = new House($("#stage"), onPick);
     house.renderer.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); no3d(); });
   } catch { no3d(); }
-  house.setPins(items);
+  house.setPins(pinsHere());
   home = (await DB.meta("home")) || {}; checks = (await DB.meta("checks")) || {};
   for (const k of ["apt", "unit", "date", "with"]) { const el = $("#h-" + k); if (el) { el.value = home[k] || ""; el.onchange = async () => { home[k] = el.value.trim(); await DB.setMeta("home", home); }; } }
+  const pp = $("#planPick"); pp.innerHTML = PLAN_ORDER.map(k => `<option value="${k}"${k === PLAN_KEY ? " selected" : ""}>84㎡ ${k}타입</option>`).join("");
+  pp.onchange = () => { setPlan(pp.value); location.reload(); };
+  $("#tempnote").textContent = `84㎡ ${PLAN_KEY}타입 확장형 · 분양 안내 평면도 기준 · 치수는 그림에서 잰 값`;
   $("#roomPick").innerHTML = ROOMS.map(r => `<option>${r}</option>`).join("");
   $("#f-room").innerHTML = ROOMS.map(r => `<option>${r}</option>`).join("");
   $("#cardGrid").innerHTML = CARDS.map(c => `<button data-c="${c.id}">${c.이름}</button>`).join("");
@@ -66,10 +70,10 @@ function bind() {
     [...$("#modeSeg").children].forEach(x => x.classList.toggle("on", x === e.target));
     $("#roomPick").hidden = m !== "room";
     if (m === "doll") house.dollView(); else house.roomView($("#roomPick").value);
-    house.setPins(items);
+    house.setPins(pinsHere());
     $("#hint").textContent = m === "doll" ? "벽·바닥·가구를 톡 누르면 그 자리에 하자를 기록해요" : "끌어서 둘러보고, 하자 자리를 톡 누르세요";
   };
-  $("#roomPick").onchange = () => { house.roomView($("#roomPick").value); house.setPins(items); };
+  $("#roomPick").onchange = () => { house.roomView($("#roomPick").value); house.setPins(pinsHere()); };
   const setWho = async (w) => { who = w; await DB.setMeta("who", w); $("#who").textContent = w; [...$("#whoSeg").children].forEach(x => x.classList.toggle("on", x.dataset.w === w)); };
   $("#who").onclick = () => setWho(who === "A" ? "B" : "A");
   $("#whoSeg").onclick = e => e.target.dataset.w && setWho(e.target.dataset.w);
@@ -109,12 +113,14 @@ function show(v) {
   if (v === "set") usage().then(u => { if (u) $("#usage").textContent = `저장 사용량 ${(u.usage / 1048576).toFixed(1)}MB`; });
 }
 
-function refresh() { $("#cnt").textContent = items.length ? items.length : ""; house.setPins(items); drawList(); }
+function refresh() { $("#cnt").textContent = items.length ? items.length : ""; house.setPins(pinsHere()); drawList(); }
+// 핀은 지금 고른 평면에서 찍은 것만(타입을 바꾸면 위치가 달라진다)
+const pinsHere = () => items.filter(i => !i.plan || i.plan === PLAN_KEY);
 
 // ── 3D에서 톡
 function onPick(p) {
   if (p.pinId) return openSheet(items.find(i => i.id === p.pinId));
-  const it = { id: uid(), no: nextNo(), sticker: "", room: p.room, surf: p.surf, part: p.part, where: p.where, pos: p.pos,
+  const it = { id: uid(), no: nextNo(), plan: PLAN_KEY, sticker: "", room: p.room, surf: p.surf, part: p.part, where: p.where, pos: p.pos,
                photos: {}, card: null, ai: null, kind: "지적", status: "미접수", memo: "", by: who, at: Date.now() };
   openSheet(it, true);
 }
@@ -240,7 +246,7 @@ function openXi() {
 
 // ── 보고서
 async function drawReport() {
-  const shot = house.dollSnapshot(); house.setPins(items);
+  const shot = house.dollSnapshot(); house.setPins(pinsHere());
   listUrls.forEach(u => URL.revokeObjectURL(u)); listUrls = [];
   const rows = await Promise.all([...items].sort((a, b) => a.no.localeCompare(b.no)).map(async i => {
     const imgs = [];
@@ -250,7 +256,7 @@ async function drawReport() {
       <div class="rp-b"><div class="rp-i">${imgs.map(u => `<img src="${u}">`).join("")}</div>
       <div class="rp-t"><p>위치: ${esc(i.where || "")}</p>${c ? `<p>법 기준: ${c.법[0]} ${c.법[1]}</p><p>조치: ${c.조치[0]} ${c.조치[1]}</p>` : ""}${i.measure ? `<p>실측: ${esc(i.measure)}</p>` : ""}${i.memo ? `<p>메모: ${esc(i.memo)}</p>` : ""}<p class="fine">${esc(i.kind)} · 기록 ${new Date(+i.at || 0).toLocaleString("ko-KR")}${i.ai ? " · AI 의견 참고" : ""}</p></div></div></div>`;
   }));
-  $("#report").innerHTML = `<div class="rcover">${shot ? `<img src="${shot}">` : ""}<div><h2>사전점검 보고서</h2><p>${esc(home.apt || "영통자이센트럴파크 84A")}${home.unit ? " · " + esc(home.unit) : ""}</p><p>점검일 ${esc(home.date || new Date().toLocaleDateString("ko-KR"))}${home.with ? " · 점검자 " + esc(home.with) : ""}</p><p>점검표 ${checkRate()}</p><p>하자 ${items.length}건 · 미접수 ${items.filter(i => i.status === "미접수").length} · 처리완료 ${items.filter(i => i.status === "처리완료").length}</p></div></div>${rows.join("") || `<div class="empty">기록이 없어요.</div>`}
+  $("#report").innerHTML = `<div class="rcover">${shot ? `<img src="${shot}">` : ""}<div><h2>사전점검 보고서</h2><p>${esc(home.apt || "영통자이센트럴파크 " + PLANS[PLAN_KEY].label)}${home.unit ? " · " + esc(home.unit) : ""}</p><p>점검일 ${esc(home.date || new Date().toLocaleDateString("ko-KR"))}${home.with ? " · 점검자 " + esc(home.with) : ""}</p><p>점검표 ${checkRate()}</p><p>하자 ${items.length}건 · 미접수 ${items.filter(i => i.status === "미접수").length} · 처리완료 ${items.filter(i => i.status === "처리완료").length}</p></div></div>${rows.join("") || `<div class="empty">기록이 없어요.</div>`}
    <p class="fine">AI 의견은 참고용이며 법적 판정이 아닙니다. 기준: 국토교통부 고시 제2026-360호.</p>`;
 }
 
@@ -291,7 +297,7 @@ function clean(r) {
   if (!r || typeof r !== "object" || typeof r.id !== "string" || !/^[\w-]{4,80}$/.test(r.id)) return null;
   const s = (v, n = 300) => String(v ?? "").slice(0, n);
   const photos = {}; for (const k of ["far", "near", "x1", "x2"]) if (typeof r.photos?.[k] === "string") photos[k] = s(r.photos[k], 120);
-  return { id: r.id, no: s(r.no, 20), sticker: s(r.sticker, 20), room: ROOMS.includes(r.room) ? r.room : ROOMS[0], surf: s(r.surf, 10), part: s(r.part, 20),
+  return { id: r.id, no: s(r.no, 20), plan: PLANS[r.plan] ? r.plan : undefined, sticker: s(r.sticker, 20), room: ROOMS.includes(r.room) ? r.room : ROOMS[0], surf: s(r.surf, 10), part: s(r.part, 20),
     where: s(r.where, 120), pos: Array.isArray(r.pos) && r.pos.length === 3 && r.pos.every(Number.isFinite) ? r.pos : null, photos,
     card: CARD[r.card] ? r.card : null, ai: r.ai && CARD[r.ai.card] ? { card: r.ai.card, confidence: +r.ai.confidence || 0, seen: s(r.ai.seen, 200), where: s(r.ai.where, 80), alt: CARD[r.ai.alt] ? r.ai.alt : "none" } : null,
     kind: ["지적", "확인 필요"].includes(r.kind) ? r.kind : "지적", status: STATUS_OK.includes(r.status) ? r.status : "미접수",

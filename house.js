@@ -1,28 +1,24 @@
 // 첫집점검 — 3D 우리 집 (three.js)
-// 🔴 평면은 「표준 84㎡ 4베이 임시 평면」이다. 영통자이센트럴파크 84A 실제 도면을 받으면 PLAN 만 바꾼다.
+// 평면 숫자는 plans.js 에 있다(C·B·A 타입) — 고른 타입은 폰에 기억하고, 바꾸면 화면을 다시 연다.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+import { CUR, PLAN_KEY } from "./plans.js";
 
 export const WALL_H = 2.4;          // 천장고 2.4m(우물천장 2.5m) — 분양 자료
 const DOLL = 0.42;                  // 인형의 집 보기에서 벽 높이 비율
 const T = 0.1;                      // 벽 두께
-const WET = new Set(["가족욕실", "부부욕실", "다용도실", "발코니·실외기실", "현관"]);
+const WET = new Set(["가족욕실", "부부욕실", "다용도실", "발코니·실외기실", "현관", "현관창고"]);
 
-// 영통자이센트럴파크 84㎡A 「확장 기본형」 — 분양 평면도(291세대)를 보고 잰 값(그림 기준 추정 · 1m ≈ 57px)
-// [이름, x0, z0, x1, z1] — x=서→동, z0=남쪽(거실 창) · 105동 2호라인은 좌우가 바뀔 수 있음
-export const PLAN = [
-  ["침실3", 0, 0, 2.7, 3.15], ["침실2", 2.7, 0, 5.2, 3.15], ["거실", 5.2, 0, 9.2, 4.4],
-  ["발코니·실외기실", 9.2, 0, 10.7, 1.3], ["발코니·실외기실", 10.7, 0, 12.25, 1.3], ["안방", 9.2, 1.3, 12.25, 4.5],
-  ["복도", 1.55, 3.15, 5.2, 4.25], ["복도", 5.2, 4.4, 6.0, 5.7], ["가족욕실", 0, 3.15, 1.55, 5.75],
-  ["현관", 1.55, 4.25, 3.8, 5.95], ["팬트리", 3.8, 4.25, 5.2, 5.7], ["알파룸", 4.0, 5.7, 6.0, 8.0],
-  ["주방", 6.0, 4.4, 9.0, 8.0], ["다용도실", 9.0, 6.6, 10.75, 8.0], ["부부욕실", 9.25, 4.5, 10.75, 6.6],
-  ["드레스룸", 10.75, 5.0, 12.25, 8.0], ["안방", 10.75, 4.5, 12.25, 5.0]
-];
-const FRONT = new Set(["침실3", "침실2", "거실", "발코니·실외기실"]);   // 남쪽 창
-const BACK = new Set(["알파룸", "주방", "다용도실", "드레스룸"]);        // 북쪽 창(드레스룸 통창)
-const W = 12.25, CX = W - 6.1, CZ = 4.0;
+export const PLAN = CUR.rooms;
+export { PLAN_KEY };
+const WINS = CUR.wins;
+const W = CUR.W, D = CUR.D, CX = W / 2, CZ = D / 2;
+const DIRNAME = { S: "남쪽", N: "북쪽", W: "서쪽", E: "동쪽" };
+const near = (a, b) => Math.abs(a - b) < 0.02;
+// 이 방 벽(방향·벽선·범위)에 걸린 창
+function winsOn(name, dir, line, a, b) { return WINS.filter(w => w[0] === dir && w[4] === name && near(w[1], line) && w[2] > a && w[2] < b); }
 
 export class House {
   constructor(host, onPick) {
@@ -106,7 +102,7 @@ export class House {
     const sun = new THREE.DirectionalLight("#fff4e6", 2.6);
     sun.position.set(CX - 4, 9, -8); sun.target.position.set(CX, 0, CZ);
     sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 30 });
+    const sh = Math.max(W, D) / 2 + 2; Object.assign(sun.shadow.camera, { left: -sh, right: sh, top: sh, bottom: -sh, near: 1, far: 30 });
     sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
     this.scene.add(sun, sun.target);
     this.scene.add(new THREE.HemisphereLight("#ffffff", "#c9c1b5", 0.55));
@@ -118,10 +114,10 @@ export class House {
   _build() {
     for (const [name, x0, z0, x1, z1] of PLAN) {
       const w = x1 - x0, d = z1 - z0, wet = WET.has(name);
-      const floorKind = name === "현관" ? "stone" : wet ? "floortile" : "wood";
+      const entry = name.startsWith("현관"), floorKind = entry ? "stone" : wet ? "floortile" : "wood";
       const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), this.mat(floorKind, w, d));
       floor.rotation.x = -Math.PI / 2; floor.position.set(x0 + w / 2, 0, z0 + d / 2); floor.receiveShadow = true;
-      floor.userData = { room: name, surf: "바닥", part: wet || name === "현관" ? (name === "현관" ? "석재" : "타일") : "바닥재", box: [x0, z0, x1, z1] };
+      floor.userData = { room: name, surf: "바닥", part: entry ? "석재" : wet ? "타일" : "바닥재", box: [x0, z0, x1, z1] };
       this.world.add(floor); this.pickables.push(floor);
 
       const ceil = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ color: "#fbfaf8", roughness: 0.95, side: THREE.DoubleSide }));
@@ -131,26 +127,24 @@ export class House {
 
       // 벽 4면(방마다 안쪽 면) — 이름: 남(창)/북/서/동
       const sides = [
-        ["남쪽", x0 + w / 2, z0 + T / 2, w, 0], ["북쪽", x0 + w / 2, z1 - T / 2, w, 0],
-        ["서쪽", x0 + T / 2, z0 + d / 2, d, 1], ["동쪽", x1 - T / 2, z0 + d / 2, d, 1]
+        ["S", x0 + w / 2, z0 + T / 2, w, 0, z0, x0, x1], ["N", x0 + w / 2, z1 - T / 2, w, 0, z1, x0, x1],
+        ["W", x0 + T / 2, z0 + d / 2, d, 1, x0, z0, z1], ["E", x1 - T / 2, z0 + d / 2, d, 1, x1, z0, z1]
       ];
-      for (const [dir, cx, cz, len, rot] of sides) {
-        const kind = wet && name !== "현관" ? "walltile" : "paper";
+      for (const [dk, cx, cz, len, rot, line, a, b] of sides) {
+        const dir = DIRNAME[dk], ws = winsOn(name, dk, line, a, b);
+        const kind = wet && !entry ? "walltile" : "paper";
         const m = this.mat(kind, len, WALL_H);
         const wall = new THREE.Mesh(new THREE.BoxGeometry(rot ? T : len, WALL_H, rot ? len : T), m);
         wall.position.set(cx, WALL_H / 2, cz); wall.castShadow = true; wall.receiveShadow = true;
-        const front = dir === "남쪽" && FRONT.has(name) && z0 === 0;
-        const back = dir === "북쪽" && BACK.has(name) && z1 === 8.0;
-        wall.userData = { room: name, surf: "벽", dir: front ? "남쪽(창)" : back ? "북쪽(창)" : dir, part: wet ? "타일" : "도배", box: [x0, z0, x1, z1], rot };
+        wall.userData = { room: name, surf: "벽", dir: ws.length ? dir + "(창)" : dir, part: wet && !entry ? "타일" : "도배", box: [x0, z0, x1, z1], rot };
         this.walls.add(wall); this.pickables.push(wall);
         // 걸레받이
-        if (!wet) {
+        if (!wet || entry) {
           const sk = new THREE.Mesh(new THREE.BoxGeometry(rot ? T + 0.02 : len - 0.02, 0.08, rot ? len - 0.02 : T + 0.02), new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.5 }));
           sk.position.set(cx, 0.04, cz); sk.userData = { ...wall.userData, part: "걸레받이", skirt: true };
           this.walls.add(sk); this.pickables.push(sk);
         }
-        if (front) this._window(cx, cz, len * 0.72, name, 1);
-        if (back) this._window(cx, cz, len * 0.6, name, -1);
+        for (const wn of ws) this._window(dk, rot ? cx : wn[2], rot ? wn[2] : cz, wn[3], name);
       }
       // 방 이름표
       const big = PLAN.filter(q => q[0] === name).sort((m, n) => (n[3] - n[1]) * (n[4] - n[2]) - (m[3] - m[1]) * (m[4] - m[2]))[0];
@@ -161,8 +155,8 @@ export class House {
     this._fixtures();
   }
 
-  _window(cx, cz, len, room, side = 1) {
-    const dirName = side > 0 ? "남쪽(창)" : "북쪽(창)";
+  _window(dk, cx, cz, len, room) {
+    const dirName = DIRNAME[dk] + "(창)", inward = { S: [0, 1], N: [0, -1], W: [1, 0], E: [-1, 0] }[dk];
     const g = new THREE.Group();
     const glass = new THREE.Mesh(new THREE.BoxGeometry(len, 1.55, 0.02),
       new THREE.MeshPhysicalMaterial({ color: "#cfe3f2", roughness: 0.05, metalness: 0, transmission: 0.6, transparent: true, opacity: 0.55 }));
@@ -170,37 +164,24 @@ export class House {
     const frameM = new THREE.MeshStandardMaterial({ color: "#f7f7f5", roughness: 0.4 });
     const bar = (w, h, x, y) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.07), frameM); b.position.set(x, y, 0); b.castShadow = true; g.add(b); };
     bar(len + 0.1, 0.06, 0, 0.6); bar(len + 0.1, 0.06, 0, 2.16); bar(0.06, 1.6, -len / 2, 1.38); bar(0.06, 1.6, len / 2, 1.38); bar(0.05, 1.56, 0, 1.38);
-    g.add(glass); g.position.set(cx, 0, cz + 0.06 * side);
-    glass.userData = { room, surf: "벽", dir: dirName, part: "창호", win: true };
-    g.children.forEach(c => { if (!c.userData.room) c.userData = { room, surf: "벽", dir: dirName, part: "창호", win: true }; });
+    g.add(glass); g.position.set(cx + 0.06 * inward[0], 0, cz + 0.06 * inward[1]);
+    if (inward[0]) g.rotation.y = Math.PI / 2;
+    g.children.forEach(c => { c.userData = { room, surf: "벽", dir: dirName, part: "창호", win: true }; });
     this.walls.add(g); g.children.forEach(c => this.pickables.push(c));
   }
 
   _fixtures() {
-    const white = new THREE.MeshStandardMaterial({ color: "#fafafa", roughness: 0.25 });
-    const wood = new THREE.MeshStandardMaterial({ color: "#d9cbb6", roughness: 0.6 });
-    const dark = new THREE.MeshStandardMaterial({ color: "#3b3f45", roughness: 0.35 });
-    const add = (geo, m, x, y, z, ud) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; o.userData = ud; this.walls.add(o); this.pickables.push(o); return o; };
-    const furn = (room) => ({ room, surf: "가구", part: "가구" }), san = (room) => ({ room, surf: "설비", part: "위생기구" });
-    // 주방 ㄱ자: 북쪽 창 아래 개수대 + 서쪽 가스대 + 아일랜드 + 냉장고장
-    add(new THREE.BoxGeometry(2.8, 0.86, 0.6), wood, 7.55, 0.43, 7.65, furn("주방"));
-    add(new THREE.BoxGeometry(2.8, 0.03, 0.62), dark, 7.55, 0.875, 7.65, furn("주방"));
-    add(new THREE.BoxGeometry(0.6, 0.86, 2.0), wood, 6.35, 0.43, 6.4, furn("주방"));
-    add(new THREE.BoxGeometry(1.2, 0.9, 0.6), wood, 7.0, 0.45, 5.75, furn("주방"));
-    add(new THREE.BoxGeometry(0.6, 2.2, 1.9), white, 8.7, 1.1, 5.6, furn("주방"));
-    // 가족욕실: 욕조(북쪽) · 세면대 · 변기
-    add(new THREE.BoxGeometry(1.35, 0.55, 0.7), white, 0.78, 0.275, 5.35, san("가족욕실"));
-    add(new THREE.BoxGeometry(0.45, 0.15, 0.55), white, 0.3, 0.82, 4.4, san("가족욕실"));
-    add(new THREE.BoxGeometry(0.65, 0.42, 0.4), white, 0.4, 0.21, 3.55, san("가족욕실"));
-    // 부부욕실: 변기 · 세면대 · 샤워부스
-    add(new THREE.BoxGeometry(0.4, 0.42, 0.65), white, 9.55, 0.21, 5.3, san("부부욕실"));
-    add(new THREE.BoxGeometry(0.55, 0.15, 0.45), white, 10.2, 0.82, 6.35, san("부부욕실"));
-    add(new THREE.BoxGeometry(0.02, 2.0, 0.9), new THREE.MeshPhysicalMaterial({ color: "#e8f1f6", transmission: 0.7, transparent: true, opacity: 0.4, roughness: 0.05 }), 10.0, 1.0, 5.95, san("부부욕실"));
-    // 드레스룸 양쪽 장 · 현관 신발장 · 팬트리 선반
-    add(new THREE.BoxGeometry(0.5, 2.2, 2.6), wood, 11.05, 1.1, 6.6, furn("드레스룸"));
-    add(new THREE.BoxGeometry(0.4, 2.2, 1.6), wood, 12.0, 1.1, 6.0, furn("드레스룸"));
-    add(new THREE.BoxGeometry(0.4, 2.2, 1.4), wood, 1.75, 1.1, 5.1, furn("현관"));
-    add(new THREE.BoxGeometry(1.2, 2.0, 0.4), wood, 4.5, 1.0, 5.45, furn("팬트리"));
+    const M = {
+      white: new THREE.MeshStandardMaterial({ color: "#fafafa", roughness: 0.25 }),
+      wood: new THREE.MeshStandardMaterial({ color: "#d9cbb6", roughness: 0.6 }),
+      dark: new THREE.MeshStandardMaterial({ color: "#3b3f45", roughness: 0.35 }),
+      glass: new THREE.MeshPhysicalMaterial({ color: "#e8f1f6", transmission: 0.7, transparent: true, opacity: 0.4, roughness: 0.05 })
+    };
+    for (const [m, w, h, d, x, y, z, room] of CUR.fix) {
+      const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), M[m]); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true;
+      o.userData = WET.has(room) && !room.startsWith("현관") ? { room, surf: "설비", part: "위생기구" } : { room, surf: "가구", part: "가구" };
+      this.walls.add(o); this.pickables.push(o);
+    }
   }
 
   dollView() {
@@ -299,8 +280,8 @@ export function describe(ud, pt) {
     const lv = ud.skirt ? "걸레받이" : h < 0.15 ? "바닥 가까이" : h < 0.9 ? "아래" : h < 1.6 ? "가운데 높이" : h < 2.1 ? "위" : "천장 가까이";
     let f; // 벽을 바라볼 때 왼쪽→오른쪽
     if (ud.dir.startsWith("남")) f = (x1 - pt.x) / (x1 - x0);
-    else if (ud.dir === "북쪽") f = (pt.x - x0) / (x1 - x0);
-    else if (ud.dir === "서쪽") f = (pt.z - z0) / (z1 - z0);
+    else if (ud.dir.startsWith("북")) f = (pt.x - x0) / (x1 - x0);
+    else if (ud.dir.startsWith("서")) f = (pt.z - z0) / (z1 - z0);
     else f = (z1 - pt.z) / (z1 - z0);
     const lr = f < 0.33 ? "왼쪽" : f > 0.66 ? "오른쪽" : "가운데";
     return `${ud.dir} ${ud.win ? "창" : "벽"} · ${lr} · ${lv}(약 ${Math.max(0, h).toFixed(1)}m)`;

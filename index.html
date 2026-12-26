@@ -17,7 +17,7 @@
 <body>
 <div id="app">
   <header class="top">
-    <div class="brand"><b>첫집점검</b><span id="site">영통자이센트럴파크 · 84A</span></div>
+    <div class="brand"><b>첫집점검</b><span id="site">영통자이센트럴파크</span><select id="planPick" class="plan" aria-label="평면 타입"></select></div>
     <button id="who" class="who" title="점검하는 사람">A</button>
   </header>
 
@@ -31,7 +31,7 @@
       </div>
       <div class="hint" id="hint">벽·바닥·가구를 톡 누르면 그 자리에 하자를 기록해요</div>
       <div class="legend"><i class="r"></i>미접수 <i class="y"></i>접수·처리중 <i class="g"></i>처리완료</div>
-      <div class="tempnote">84㎡A 확장 기본형 분양 평면 기준 · 치수는 그림에서 잰 값</div>
+      <div class="tempnote" id="tempnote"></div>
     </section>
 
     <section id="v-list" class="view">
@@ -51,7 +51,7 @@
     <section id="v-set" class="view">
       <div class="card">
         <h3>우리 집 정보 <small class="muted">(보고서 표지에만 쓰여요 · 폰 안에만 저장)</small></h3>
-        <label>단지·평형<input id="h-apt" placeholder="영통자이센트럴파크 84A"></label>
+        <label>단지·평형<input id="h-apt" placeholder="영통자이센트럴파크 84C"></label>
         <div class="grid2"><label>동·호<input id="h-unit" placeholder="예: 101동 1203호"></label><label>점검일<input id="h-date" type="date"></label></div>
         <label>점검자·입회자<input id="h-with" placeholder="예: 우리 부부"></label>
       </div>
