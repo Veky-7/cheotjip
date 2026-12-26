@@ -133,3 +133,5 @@ h4 small{color:var(--sub)}
 .ckrow.done{opacity:.55}
 .ckrow button{padding:6px 10px;font-size:13px;flex:none}
 .card h3 small{font-weight:500;font-size:12px}
+.roomtag.small{font-size:10px;padding:1px 5px}
+.pick{width:auto;max-width:46%}
