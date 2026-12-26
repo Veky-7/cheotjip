@@ -11,22 +11,25 @@ function open() {
 }
 async function tx(store, mode, fn) {
   const d = await open();
-  return new Promise((res, rej) => { const t = d.transaction(store, mode); const s = t.objectStore(store); const out = fn(s); t.oncomplete = () => res(out instanceof IDBRequest ? out.result : out); t.onerror = () => rej(t.error); });
+  return new Promise((res, rej) => { const t = d.transaction(store, mode); const s = t.objectStore(store); const out = fn(s); t.oncomplete = () => res(out instanceof IDBRequest ? out.result : out); t.onerror = t.onabort = () => rej(t.error); });
 }
+// 사진은 Blob 대신 바이트로 담는다 — 아이폰 사파리는 개인정보 보호 창 등에서 Blob 저장이 실패한다(12/26 사파리 엔진 시험에서 확인)
+const pack = async b => ({ t: b.type || "image/jpeg", b: await b.arrayBuffer() });
+const unpack = v => !v || v instanceof Blob ? v : new Blob([v.b], { type: v.t });
 export const DB = {
   all: () => tx("items", "readonly", s => s.getAll()),
   put: (it) => tx("items", "readwrite", s => s.put(it)),
   del: (id) => tx("items", "readwrite", s => s.delete(id)),
-  photo: (k) => tx("photos", "readonly", s => s.get(k)),
-  putPhoto: (k, blob) => tx("photos", "readwrite", s => s.put(blob, k)),
+  photo: async (k) => unpack(await tx("photos", "readonly", s => s.get(k))),
+  putPhoto: async (k, blob) => { const v = await pack(blob); return tx("photos", "readwrite", s => s.put(v, k)); },
   delPhoto: (k) => tx("photos", "readwrite", s => s.delete(k)),
   meta: (k) => tx("meta", "readonly", s => s.get(k)),
   setMeta: (k, v) => tx("meta", "readwrite", s => s.put(v, k)),
   // 사진들과 기록을 한 번에 저장·삭제(중간에 끊겨도 반쪽만 남지 않게)
   async saveItem(it, photos = {}) {
-    const d = await open();
+    const d = await open(), ready = await Promise.all(Object.entries(photos).map(async ([k, b]) => [k, await pack(b)]));
     return new Promise((res, rej) => { const t = d.transaction(["items", "photos"], "readwrite");
-      for (const [k, b] of Object.entries(photos)) t.objectStore("photos").put(b, k);
+      for (const [k, b] of ready) t.objectStore("photos").put(b, k);
       t.objectStore("items").put(it); t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
   },
   async deleteItem(it) {

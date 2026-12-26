@@ -91,7 +91,6 @@ async function openMark(slot) {
   };
   seg(); draw(); $("#mk").hidden = false;
 }
-function blobToDataURL(b) { return new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); }); }
 
 // ── 시작
 async function boot() {
@@ -120,8 +119,8 @@ async function boot() {
 }
 // 동·호는 이 폰에만 있다. 주소 끝 #home=동-호-타입 으로 열면 한 번 채워 넣고 주소에서 지운다(# 뒤는 서버로 가지 않는다)
 async function fromLink() {
-  const m = location.hash.match(/^#home=(\d{1,4})-(\d{1,4})(?:-([A-Z]))?$/); if (!m) return; history.replaceState(null, "", location.pathname);
-  home.unit = `${m[1]}동 ${m[2]}호`; await DB.setMeta("home", home); if (m[3] && PLAN_ORDER.includes(m[3]) && m[3] !== PLAN_KEY) { setPlan(m[3]); location.reload(); }
+  const m = location.hash.match(/^#home=(\d{1,4})-(\d{1,4})(?:-([A-Z]))?(?:-([AB]))?$/); if (!m) return; history.replaceState(null, "", location.pathname);
+  home.unit = `${m[1]}동 ${m[2]}호`; await DB.setMeta("home", home); if (m[4]) { who = m[4]; await DB.setMeta("who", who); [...$("#whoSeg").children].forEach(x => x.classList.toggle("on", x.dataset.w === who)); } if (m[3] && PLAN_ORDER.includes(m[3]) && m[3] !== PLAN_KEY) { setPlan(m[3]); location.reload(); }
 }
 function drawUnit() { $("#unitName").textContent = home.unit || "우리 집 동·호 넣기"; $("#h-unit").value = home.unit || ""; }
 function pad() { house.pad?.($("#hero").offsetHeight + 16, $(".dock").offsetHeight); }
@@ -132,9 +131,10 @@ function bind() {
   $("#un-close").onclick = () => { $("#un").hidden = true; };
   $("#un-ok").onclick = async () => { const d = $("#un-d").value.replace(/\D/g, ""), h = $("#un-h").value.replace(/\D/g, ""); home.unit = [d && d + "동", h && h + "호"].filter(Boolean).join(" "); await DB.setMeta("home", home); drawUnit(); $("#un").hidden = true; };
   document.querySelectorAll(".tabs [data-v]").forEach(b => b.onclick = () => show(b.dataset.v));
-  $("#findBtn").onclick = openFind; $("#fd-close").onclick = () => { fdStop = true; $("#fd").hidden = true; };
+  $("#findBtn").onclick = openFind; $("#fd-close").onclick = () => { $("#fd").hidden = true; if (fdBusy) toast("계속 찾고 있어요 — 다 되면 알려 드릴게요"); };
   $("#fd-file").onchange = e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) runFind(f); };
   $("#fd-rooms").onclick = e => { if (e.target.dataset.r) { fdRoom = e.target.dataset.r; drawFdRooms(); } };
+  $("#fd-more").onclick = () => fdLeft && runFind([], fdLeft);
   $("#fd-list").onclick = e => { const b = e.target.closest("[data-i]"); if (b) keepFound(+b.dataset.i, b.dataset.ok === "1"); };
   $("#fd-all").onclick = async () => { for (let i = 0; i < fdFound.length; i++) if (!fdFound[i].done) await keepFound(i, true, true); toast("모두 저장했어요 — 하자 목록에서 볼 수 있어요"); };
   $("#rooms").onclick = e => { const r = e.target.closest("[data-r]")?.dataset.r; if (r) house.roomView(r); };
@@ -144,7 +144,7 @@ function bind() {
   const setWho = async (w) => { who = w; await DB.setMeta("who", w); [...$("#whoSeg").children].forEach(x => x.classList.toggle("on", x.dataset.w === w)); };
   $("#whoSeg").onclick = e => e.target.dataset.w && setWho(e.target.dataset.w);
   
-  $("#sh-close").onclick = closeSheet; $("#sh-save").onclick = save; $("#sh-del").onclick = del;
+  $("#sh-close").onclick = () => { const v = id => $(id).value.trim(); if (cur && (!cur._isNew || cur.card || v("#f-memo") || v("#f-measure") || Object.keys(cur.photos).length)) save(); else closeSheet(); }; $("#sh-save").onclick = save; $("#sh-del").onclick = del;
   $("#ai").onclick = runAI;
   $("#cardGrid").onclick = e => { const c = e.target.dataset.c; if (c) { cur.card = c; cur.ai = cur.ai && cur.ai.card === c ? cur.ai : null; drawCard(); e.target.closest("details").open = false; } };
   document.querySelectorAll(".ph").forEach(ph => {
@@ -154,7 +154,7 @@ function bind() {
       const key = `${cur.id}_${ph.dataset.k}`;
       cur._newPhotos[key] = blob; cur.photos[ph.dataset.k] = key; cur.shot = cur.shot || {}; cur.shot[ph.dataset.k] = f.lastModified || Date.now();
       if (cur.marks) delete cur.marks[ph.dataset.k];                       // 새 사진이면 옛 표시는 버린다
-      setThumb(ph, blob); drawRe(); e.target.value = "";
+      setThumb(ph, blob); drawRe(); e.target.value = ""; await stash();
     };
   });
   $("#f-status").onchange = () => { cur.status = $("#f-status").value; if (cur.status === "미접수" || cur.status === "오접수") delete cur.re; drawRe(); };
@@ -183,10 +183,10 @@ function show(v) {
   if (v === "set") usage().then(u => { if (u) $("#usage").textContent = `저장 사용량 ${(u.usage / 1048576).toFixed(1)}MB`; });
 }
 
-function refresh() { $("#cnt").textContent = items.length ? items.length : ""; house.setPins(pinsHere()); drawList(); drawHero(); }
+function refresh() { $("#cnt").textContent = pinsHere().length || ""; house.setPins(pinsHere()); drawList(); drawHero(); }
 // 첫 화면 머리글 = 지금 상태 한 줄 · 방 사진에는 그 방 하자 수
 function drawHero() {
-  const n = items.length, wait = items.filter(i => i.status === "미접수").length, done = items.filter(i => i.status === "처리완료").length;
+  const items = pinsHere(), n = items.length, wait = items.filter(i => i.status === "미접수").length, done = items.filter(i => i.status === "처리완료").length;
   $("#heroT").textContent = !n ? "입주 전, 꼼꼼히 살펴볼까요" : wait ? `접수할 하자 ${wait}건` : done === n ? "모두 고쳐졌어요" : `처리 기다리는 하자 ${n - done}건`;
   $("#heroS").textContent = n ? `기록 ${n}건 · 처리완료 ${done}건` : "방을 누르면 안으로 들어가요";
   for (const b of $("#rooms").children) b.querySelector("i").textContent = items.filter(i => i.room === b.dataset.r && i.status !== "처리완료").length || "";
@@ -194,21 +194,28 @@ function drawHero() {
 // 핀은 지금 고른 평면에서 찍은 것만(타입을 바꾸면 위치가 달라진다)
 const pinsHere = () => items.filter(i => !i.plan || i.plan === PLAN_KEY);
 
+const NOSAVE = "저장하지 못했어요. 폰 저장 공간을 확인하고 다시 눌러 주세요";
+
 // ── 찍어서 올리면 AI 가 하자를 찾는다
-let fdRoom = "거실", fdFound = [], fdStop = false, fdRun = 0;
+let fdRoom = "거실", fdFound = [], fdRun = 0, fdLeft = null, fdBusy = false;
 function drawFdRooms() { $("#fd-rooms").innerHTML = ROOMS.map(r => `<button data-r="${r}" class="${r === fdRoom ? "on" : ""}">${short(r)}</button>`).join(""); $("#fd-shot").src = shotOf(fdRoom); $("#fd-rooms .on")?.scrollIntoView({ block: "nearest", inline: "center" }); }
 function openFind() { if (house._room) fdRoom = house._room; $("#fd").hidden = false; $("#fd-shot").hidden = !!$("#fd-list").children.length || $("#fd-pick").hidden; drawFdRooms(); }
-async function runFind(files) {
-  const run = ++fdRun, room = fdRoom; fdStop = false; fdFound = []; $("#fd-list").innerHTML = ""; $("#fd-all").hidden = true; $("#fd-pick").hidden = true; $("#fd-rooms").hidden = true; $("#fd-shot").hidden = true;
+async function runFind(files, more) {
+  if (fdBusy) return;
+  if (!more && fdFound.some(d => !d.done) && !confirm("아직 고르지 않은 하자 후보가 있어요. 버리고 새로 찾을까요?")) return;
+  const run = ++fdRun, room = more ? more.room : fdRoom, before = more ? fdFound : []; fdBusy = true; fdLeft = null; fdFound = before; if (!more) $("#fd-list").innerHTML = ""; $("#fd-more").hidden = true; $("#fd-all").hidden = true; $("#fd-pick").hidden = true; $("#fd-rooms").hidden = true; $("#fd-shot").hidden = true;
   const tell = (t, p = 0) => { if (run !== fdRun) return; $("#fd-msg").innerHTML = `<div class="bar"><i style="width:${Math.round(p * 100)}%"></i></div>${esc(t)}`; }; tell("사진을 여는 중");
   try {
-    const r = await findDefects(files, { url: AI_URL, loadImg, tell, stop: () => fdStop || run !== fdRun }); if (run !== fdRun || fdStop) return;
-    for (const d of r.found) { Object.assign(d, await cropOf(d), { room }); const u = URL.createObjectURL(await marked(d.near, [["o", ...d.nearBox]])); photoUrls.push(u); d.url = u; } fdFound = r.found;
+    const r = await findDefects(files, { url: AI_URL, loadImg, tell, stop: () => run !== fdRun, left: more }); if (run !== fdRun) return;
+    if (r.left) { r.left.room = room; fdLeft = r.left; }
+    const had = d => before.find(o => o.done && o.i === d.i && o.what === d.what);
+    r.found = r.found.map(d => had(d) || d);
+    for (const d of r.found) { if (d.url) continue; Object.assign(d, await cropOf(d, loadImg), { room }); const u = URL.createObjectURL(await marked(d.near, [["o", ...d.nearBox]])); photoUrls.push(u); d.url = u; } fdFound = r.found;
     const head = r.found.length ? `<b>${esc(room)}에서 하자 후보 ${r.found.length}곳을 찾았어요</b>` : `<b>눈에 띄는 하자를 찾지 못했어요</b>`;
-    const notes = [`장면 ${r.looked}장을 봤어요.`, r.looked < r.frames ? `${r.frames - r.looked}장은 못 봤어요.` : "", r.fail && r.looked === r.frames ? "일부는 연결이 끊겨 덜 봤어요." : "", r.bad ? `파일 ${r.bad}개는 못 열었어요.` : "", r.cap, "AI가 놓치는 하자도 있으니 의심 가는 곳은 가까이서 한 번 더 찍어 주세요."];
-    $("#fd-msg").innerHTML = head + `<p class="muted">${notes.filter(Boolean).map(esc).join(" ")}</p>`; drawFound();
+    const notes = [`장면 ${r.looked}장을 봤어요.`, r.left ? (r.cap ? "" : "연결이 끊겨 다 보지 못했어요. 전파가 잡히면 아래 「이어서 찾기」를 누르세요.") : "", r.over ? `한 번에 60장까지만 봐요. 파일 ${r.over}개는 다시 올려 주세요.` : "", r.bad ? `파일 ${r.bad}개는 못 열었어요.` : "", r.cap, "AI가 놓치는 하자도 있으니 의심 가는 곳은 가까이서 한 번 더 찍어 주세요."];
+    $("#fd-msg").innerHTML = head + `<p class="muted">${notes.filter(Boolean).map(esc).join(" ")}</p>`; drawFound(); if ($("#fd").hidden) toast(r.found.length ? `${short(room)}에서 하자 후보 ${r.found.length}곳을 찾았어요` : `${short(room)}은 다 살펴봤어요`);
   } catch (e) { if (run === fdRun) $("#fd-msg").innerHTML = `<b>살펴보지 못했어요</b><p class="muted">${esc(e.message)}</p>`; }
-  finally { if (run === fdRun) { $("#fd-pick").hidden = false; $("#fd-rooms").hidden = false; $("#fd-word").textContent = "더 찍거나 올리기"; } }
+  finally { fdBusy = false; if (run === fdRun) { $("#fd-more").hidden = !fdLeft; $("#fd-pick").hidden = false; $("#fd-rooms").hidden = false; $("#fd-word").textContent = "더 찍거나 올리기"; } }
 }
 function drawFound() {
   $("#fd-all").hidden = fdFound.filter(d => !d.done).length < 2;
@@ -220,7 +227,7 @@ async function keepFound(i, ok, quiet) {
   const pos = r ? [+((r[1] + r[3]) / 2 + ((n % 3) - 1) * 0.45).toFixed(2), 0.05, +((r[2] + r[4]) / 2 + (Math.floor(n / 3) % 3 - 1) * 0.45).toFixed(2)] : null;      // 정확한 자리는 모른다 → 방 가운데에 차례로
   const it = { id, no: nextNo(), plan: PLAN_KEY, sticker: "", room: d.room, surf: "", part: d.part, where: "사진에 표시한 자리", pos, photos: { far: id + "_far", near: id + "_near" }, shot: { far: Date.now(), near: Date.now() },
     marks: { near: [["o", ...d.nearBox]], far: [["o", ...d.box]] }, card: c ? d.card : null, ai: { card: d.card, confidence: d.sure / 100, seen: d.what, where: "", alt: "none", found: 1, at: Date.now() }, kind: d.votes > 1 || d.sure >= 90 ? "지적" : "확인 필요", status: "미접수", memo: c ? "" : d.what, by: who, at: Date.now(), upd: Date.now() };
-  try { await DB.saveItem(it, { [id + "_far"]: d.far, [id + "_near"]: d.near }); } catch { d.done = ""; drawFound(); return toast("저장 공간이 모자라 저장하지 못했어요. 백업을 받고 사진을 줄여 주세요"); }
+  try { await DB.saveItem(it, { [id + "_far"]: d.far, [id + "_near"]: d.near }); } catch { d.done = ""; drawFound(); return toast(NOSAVE); }
   items.push(it); refresh(); drawFound(); if (!quiet) toast(`${it.no} 저장했어요`);
 }
 
@@ -324,12 +331,19 @@ function xiFields(it, c, room) {
 async function copy(v) { try { await navigator.clipboard.writeText(v); toast("복사했어요 — 자이홈 칸에 붙여 넣으세요"); } catch { prompt("복사해서 쓰세요", v); } }
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[m])); }
 
+// 사진을 찍는 즉시 폰에 담는다 — 저장을 안 누르고 꺼져도 남게
+async function stash() {
+  const c = cur, it = { ...c, upd: Date.now() }, ph = { ...c._newPhotos }; delete it._newPhotos; delete it._isNew;
+  try { await DB.saveItem(it, ph); } catch { return toast(NOSAVE); }
+  for (const k of Object.keys(ph)) if (c._newPhotos[k] === ph[k]) delete c._newPhotos[k];
+  const i = items.findIndex(x => x.id === it.id); if (i >= 0) items[i] = it; else items.push(it); c._isNew = false; if (cur === c) $("#sh-del").hidden = false; refresh();
+}
 async function save() {
   Object.assign(cur, { no: $("#f-no").value.trim() || cur.no, sticker: $("#f-sticker").value.trim(), room: $("#f-room").value,
     kind: $("#f-kind").value, status: $("#f-status").value, memo: $("#f-memo").value.trim() });
   cur.measure = $("#f-measure").value.trim(); cur.upd = Date.now();
   const it = { ...cur }; const photos = cur._newPhotos; delete it._newPhotos; delete it._isNew;
-  try { await DB.saveItem(it, photos); } catch (e) { return toast("저장 공간이 모자라 저장하지 못했어요. 백업을 받고 사진을 줄여 주세요"); }
+  try { await DB.saveItem(it, photos); } catch (e) { return toast(NOSAVE); }
   const i = items.findIndex(x => x.id === it.id); if (i >= 0) items[i] = it; else items.push(it);
   closeSheet(); refresh(); toast(`${it.no} 저장했어요`);
   if (items.length % 10 === 0) toast("10건 넘었어요 — 설정에서 백업 파일을 받아 두세요");
@@ -343,6 +357,7 @@ async function del() {
 const STATUSES = ["전체", "재점검할 것", "안 고쳐짐", "미접수", "접수완료", "처리중", "처리완료", "오접수"];
 const inFilter = (i, f) => f === "전체" || (f === "재점검할 것" ? ["접수완료", "처리중"].includes(i.status) && !i.re : f === "안 고쳐짐" ? i.re === f : i.status === f);
 async function drawList() {
+  const items = pinsHere();
   const by = s => items.filter(i => i.status === s).length;
   $("#stat").innerHTML = `<b>${items.length}</b>건 · 미접수 ${by("미접수")} · 처리완료 ${by("처리완료")} · 안 고쳐짐 ${items.filter(i => i.re === "안 고쳐짐").length}`;
   $("#filter").innerHTML = STATUSES.map(s => `<button data-f="${s}" class="${s === filter ? "on" : ""}">${s}</button>`).join("");
@@ -352,14 +367,14 @@ async function drawList() {
     <div class="li" data-id="${esc(i.id)}"><div class="th" data-ph="${esc(i.id)}"></div>
       <div class="lt"><b>${esc(i.no)}${i.sticker ? ` · 스티커 ${esc(i.sticker)}` : ""}</b><span>${CARD[i.card]?.이름 || "카드 미선택"} · ${esc(i.where || "")}</span></div>
       <span class="st s-${i.re === "안 고쳐짐" ? "미접수" : st(i)}">${i.re === "안 고쳐짐" ? i.re : st(i)}</span></div>`).join("")).join("")
-    : items.length ? `<div class="empty">「${filter}」에 해당하는 기록이 없어요.</div>` : `<div class="empty">아직 기록이 없어요. 「3D 우리 집」에서 하자 자리를 톡 눌러 시작하세요.</div>`;
+    : items.length ? `<div class="empty">「${filter}」에 해당하는 기록이 없어요.</div>` : `<div class="empty">아직 기록이 없어요. 「우리 집」에서 사진·동영상으로 하자를 찾아보세요.</div>`;
   listUrls.forEach(u => URL.revokeObjectURL(u)); listUrls = [];
   for (const th of document.querySelectorAll("#list .th")) { const k = th.dataset.ph; const it = items.find(x => x.id === k); if (it) { const b = await photoOf(it, it.photos.near ? "near" : "far"); if (b) { const u = URL.createObjectURL(b); listUrls.push(u); th.style.backgroundImage = `url(${u})`; } } }
 }
 
 // ── 자이홈 옮겨 적기: 미접수만 한 건씩
 function openXi() {
-  const todo = items.filter(i => i.status === "미접수" && i.card).sort((a, b) => a.no.localeCompare(b.no));
+  const todo = pinsHere().filter(i => i.status === "미접수" && i.card).sort((a, b) => a.no.localeCompare(b.no));
   let k = 0;
   const draw = () => {
     if (k >= todo.length) { $("#xi-body").innerHTML = `<div class="empty">옮길 건이 없어요. (카드를 고른 「미접수」 건만 나와요)</div>`; return; }
@@ -379,6 +394,7 @@ function openXi() {
 
 // ── 보고서
 async function drawReport() {
+  const items = pinsHere();
   const shot = house.dollSnapshot(); house.setPins(pinsHere());
   listUrls.forEach(u => URL.revokeObjectURL(u)); listUrls = [];
   const rows = await Promise.all([...items].sort((a, b) => a.no.localeCompare(b.no)).map(async i => {
@@ -420,6 +436,7 @@ async function zipBlob(files) {
   return new Blob([...out, ...dir, e], { type: "application/zip" });
 }
 async function makeZip() {
+  const items = pinsHere();
   if (!items.length) return toast("아직 기록이 없어요");
   toast("제출 묶음을 만들고 있어요…");
   const q = v => { let t = String(v ?? ""); if (/^[=+\-@]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
@@ -430,41 +447,55 @@ async function makeZip() {
     rows.push([i.no, i.sticker, i.room, f ? f[1][1] : i.part, c?.이름, i.where, f ? f[3][1] : "", c ? `${c.법[0]} ${c.법[1]}` : "", i.measure, i.memo, i.kind, st(i), i.re, names.join(" / ")]);
   }
   files.unshift(["하자목록.csv", new Blob(["\ufeff" + rows.map(r => r.map(q).join(",")).join("\r\n")])]);
-  download(await zipBlob(files), `첫집점검_제출묶음_${new Date().toLocaleDateString("sv")}.zip`);
+  await giveFile(await zipBlob(files), `첫집점검_제출묶음_${new Date().toLocaleDateString("sv")}.zip`);
   toast(`하자 ${items.length}건 · 사진 ${files.length - 1}장을 담았어요`);
 }
 
 // ── 백업·합치기
 async function backup() {
-  const photos = {};
-  for (const i of items) for (const k of Object.values(i.photos || {})) { const b = await DB.photo(k); if (b) photos[k] = await blobToDataURL(b); }
-  const data = JSON.stringify({ app: "cheotjip", v: 1, at: Date.now(), items, photos });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data], { type: "application/json" }));
-  a.download = `첫집점검_백업_${who}_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "")}.json`; a.click();
-  toast("백업 파일을 받았어요");
+  const files = [], names = {}; toast("백업 파일을 만들고 있어요…");
+  for (const i of items) for (const k of Object.values(i.photos || {})) { const b = await DB.photo(k); if (b && !names[k]) { names[k] = `photo/${files.length}.jpg`; files.push([names[k], b]); } }
+  files.unshift(["cheotjip.json", new Blob([JSON.stringify({ app: "cheotjip", v: 2, at: Date.now(), items, names, home, checks })])]);
+  await giveFile(await zipBlob(files), `첫집점검_백업_${who}_${new Date().toLocaleString("sv").slice(0, 16).replace(/[-: ]/g, "")}.zip`); toast(`기록 ${items.length}건을 백업했어요`);
+}
+// 폰에서는 공유 창(카톡·파일에 저장), 안 되면 내려받기
+async function giveFile(blob, name) {
+  const f = new File([blob], name, { type: "application/zip" });
+  if (/iPhone|iPad|Android/i.test(navigator.userAgent) && navigator.canShare?.({ files: [f] })) { try { return await navigator.share({ files: [f] }); } catch (e) { if (e.name === "AbortError") return; } }
+  download(blob, name);
+}
+// 압축 없이 담은 우리 ZIP 읽기: 이름 → 그 부분만 잘라 낸 조각(메모리에 다 올리지 않는다)
+async function unzip(f) {
+  const dv = async (a, b) => new DataView(await f.slice(a, b).arrayBuffer()), e = await dv(f.size - 22, f.size); if (e.getUint32(0, true) !== 0x06054b50) throw new Error("zip");
+  const n = e.getUint16(10, true), off = e.getUint32(16, true), d = await dv(off, off + e.getUint32(12, true)), out = {}; let p = 0;
+  for (let i = 0; i < n; i++) { const size = d.getUint32(p + 20, true), nl = d.getUint16(p + 28, true), at = d.getUint32(p + 42, true), name = new TextDecoder().decode(new Uint8Array(d.buffer, p + 46, nl)); out[name] = f.slice(at + 30 + nl, at + 30 + nl + size, name.endsWith(".jpg") ? "image/jpeg" : ""); p += 46 + nl + d.getUint16(p + 30, true) + d.getUint16(p + 32, true); }
+  return out;
 }
 async function importFile(e) {
-  const f = e.target.files[0]; if (!f) return;
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  let d, photo;
   try {
-    const d = JSON.parse(await f.text()); if (d.app !== "cheotjip") throw 0;
-    let n = 0, both = 0;
-    for (const raw of d.items || []) {
-      const it = clean(raw); if (!it) continue;
-      const photos = {};
-      for (const [slot, k] of Object.entries(it.photos)) { const u = d.photos?.[k]; if (typeof u === "string" && u.startsWith("data:image/")) photos[k] = await (await fetch(u)).blob(); else delete it.photos[slot]; }
-      const mine = items.find(x => x.id === it.id);
-      if (mine && (mine.upd || mine.at) === (it.upd || it.at)) continue;            // 같은 판
+    if (new Uint8Array(await f.slice(0, 1).arrayBuffer())[0] === 0x50) { const z = await unzip(f); d = JSON.parse(await z["cheotjip.json"].text()); photo = k => z[d.names?.[k]]; }
+    else { d = JSON.parse(await f.text()); photo = async k => { const u = d.photos?.[k]; return typeof u === "string" && u.startsWith("data:image/") ? (await fetch(u)).blob() : null; }; }
+    if (d.app !== "cheotjip" || !Array.isArray(d.items)) throw 0;
+  } catch { return toast("첫집점검 백업 파일이 아니에요"); }
+  let n = 0, both = 0, fail = 0; toast("기록을 합치는 중이에요…");
+  for (const raw of d.items) {
+    const it = clean(raw); if (!it) continue;
+    const mine = items.find(x => x.id === it.id); if (mine && (mine.upd || mine.at) === (it.upd || it.at)) continue;      // 같은 판
+    try {
+      const photos = {}; for (const [slot, k] of Object.entries(it.photos)) { const b = await photo(k); if (b) photos[k] = b; else delete it.photos[slot]; }
       if (mine) {                                                                    // 양쪽에서 고친 건: 둘 다 남긴다
-        const copyId = it.id + "_" + (it.by || "x") + (it.upd || it.at);
-        if (items.some(x => x.id === copyId)) continue;
+        const copyId = it.id + "_" + (it.by || "x") + (it.upd || it.at); if (items.some(x => x.id === copyId)) continue;
         const moved = {}; for (const [slot, k] of Object.entries(it.photos)) { const nk = copyId + "_" + slot; if (photos[k]) moved[nk] = photos[k]; it.photos[slot] = nk; }
         it.id = copyId; it.no = it.no + "(합침)"; await DB.saveItem(it, moved); both++;
-      } else { await DB.saveItem(it, photos); }
-      n++;
-    }
-    items = await DB.all(); refresh(); toast(`${n}건 합쳤어요${both ? ` · 양쪽에서 고친 ${both}건은 둘 다 남겼어요` : ""}`);
-  } catch { toast("첫집점검 백업 파일이 아니에요"); }
-  e.target.value = "";
+      } else { if (items.some(x => x.no === it.no)) it.no += "(다른 폰)"; await DB.saveItem(it, photos); }                 // 두 폰이 같은 번호를 썼을 때
+      items.push(it); n++;
+    } catch { fail++; }
+  }
+  if (d.checks && typeof d.checks === "object") { for (const [k, v] of Object.entries(d.checks)) if (v === true && k.length < 80) checks[k] = true; await DB.setMeta("checks", checks); }
+  refresh(); const other = items.length - pinsHere().length;
+  toast(fail ? `${n}건 합치고 ${fail}건은 저장하지 못했어요. 폰 저장 공간을 비우고 같은 파일을 다시 불러오세요` : `${n}건 합쳤어요${both ? ` · 양쪽에서 고친 ${both}건은 둘 다 남겼어요` : ""}${other ? ` · 다른 타입 기록 ${other}건은 타입을 바꾸면 보여요` : ""}`);
 }
 // 가져온 기록 검사: 모르는 칸·이상한 값은 버린다
 function clean(r) {
@@ -516,4 +547,4 @@ function makeIcs() {
 }
 
 $("#f-room") && ($("#f-room").onchange = () => drawCard());
-boot();
+boot().catch(e => { console.error(e); $("#splash")?.remove(); $("#hero").hidden = false; $("#heroT").textContent = "이 창에서는 기록을 저장할 수 없어요"; $("#heroS").textContent = "사파리나 크롬의 보통 창에서 링크를 다시 열어 주세요"; });

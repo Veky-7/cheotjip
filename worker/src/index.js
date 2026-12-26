@@ -51,9 +51,10 @@ export default {
     // 하루 상한 — 한 번에 올리고 값을 돌려받는다(동시에 와도 넘지 않게)
     const day = "u" + new Date().toISOString().slice(0, 10);              // 무료 한도가 세계 표준시 0시(한국 아침 9시)에 다시 찬다
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS cnt (day TEXT PRIMARY KEY, n INTEGER)").run();
-    const up = k => env.DB.prepare("INSERT INTO cnt (day,n) VALUES (?1,?2) ON CONFLICT(day) DO UPDATE SET n=n+?2 RETURNING n").bind(k, cost).first("n");
+    const up = (k, v = cost) => env.DB.prepare("INSERT INTO cnt (day,n) VALUES (?1,?2) ON CONFLICT(day) DO UPDATE SET n=n+?2 RETURNING n").bind(k, v).first("n");
     const full = { error: "cap", message: "오늘 무료 AI 확인량을 다 썼어요. 아침 9시에 다시 채워져요." };
-    if (await up(day + "|" + await hash(req.headers.get("CF-Connecting-IP") || "?")) > PER_IP || await up(day) > DAY_CAP) return json(full, 429, origin);
+    const ip = day + "|" + await hash(req.headers.get("CF-Connecting-IP") || "?");
+    if (await up(ip) > PER_IP || await up(day) > DAY_CAP) return json(full, 429, origin);
 
     try {
       const out = await env.AI.run(model, { max_tokens: 1200, temperature: 0.1, chat_template_kwargs: { enable_thinking: false },
@@ -63,6 +64,7 @@ export default {
       const d = defects.sort((a, b) => b.sure - a.sure)[0];               // 옛 화면이 열려 있는 폰을 위해
       return json(d ? { card: d.card, confidence: d.sure / 100, seen: d.what, where: "", alt: "none" } : { card: "none", confidence: 0, seen: "", where: "", alt: "none" }, 200, origin);
     } catch (e) {
+      await Promise.all([up(ip, -cost), up(day, -cost)]).catch(() => {});      // 못 본 것은 한도에서 도로 뺀다
       const t = String(e); return /limit|quota|neuron|429/i.test(t) ? json(full, 429, origin) : json({ error: "ai", message: t.slice(0, 200) }, 502, origin);
     }
   }

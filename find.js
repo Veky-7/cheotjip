@@ -15,49 +15,59 @@ const diff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math
 async function videoFrames(file, tell) {
   const v = document.createElement("video"), u = URL.createObjectURL(file); v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = u;
   const once = (ev, ms) => new Promise((ok, no) => { const t = setTimeout(() => no(new Error("이 동영상을 열 수 없어요")), ms); v.addEventListener(ev, () => { clearTimeout(t); ok(); }, { once: true }); v.addEventListener("error", () => { clearTimeout(t); no(new Error("이 동영상을 열 수 없어요")); }, { once: true }); });
+  const c0 = cv(1, 1), c1 = cv(1, 1); let use = c0;      // 그림판 두 장만 번갈아 쓴다(아이폰 메모리)
   try {
     const ready = once("loadeddata", 20000); v.load(); await ready; try { await v.play(); v.pause(); } catch { /* 자동 재생 막힘 — 넘겨 보기는 된다 */ }
     const len = v.duration; if (!isFinite(len) || !len) throw new Error("이 동영상을 열 수 없어요");
-    const step = Math.max(1.2, len / MAX_FRAMES), out = []; let last = null;
+    const step = Math.max(1.6, len / MAX_FRAMES), out = []; let last = null;
     for (let t = 0; t < len; t += step) {                               // 구간마다 세 번 보고 가장 선명한 장면을 쓴다
       let best = null;
       for (const k of [0.2, 0.5, 0.8]) {
         const at = Math.min(len - 0.05, t + step * k), sk = once("seeked", 8000); v.currentTime = Math.max(0, at); await sk;
-        const m = look(v, v.videoWidth, v.videoHeight); if (!best || m.sharp > best.sharp) { const s = Math.min(1, 1920 / Math.max(v.videoWidth, v.videoHeight)), c = cv(v.videoWidth * s, v.videoHeight * s); c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); best = { ...m, c, at }; }
+        const m = look(v, v.videoWidth, v.videoHeight); if (!best || m.sharp > best.sharp) { const s = Math.min(1, 1920 / Math.max(v.videoWidth, v.videoHeight)), c = use = use === c0 ? c1 : c0; c.width = Math.round(v.videoWidth * s); c.height = Math.round(v.videoHeight * s); c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); best = { ...m, c, at }; }
       }
       tell(`동영상에서 선명한 장면을 고르는 중 · ${Math.min(100, Math.round((t + step) / len * 100))}%`);
-      if (last && diff(best.y, last) < 5) continue; last = best.y; out.push({ c: best.c, at: best.at });
+      if (last && diff(best.y, last) < 5) continue; last = best.y; out.push({ b: await jpg(best.c, 0.92), at: best.at });
     }
     return out;
-  } finally { URL.revokeObjectURL(u); }
+  } finally { c0.width = c1.width = 0; v.removeAttribute("src"); v.load(); URL.revokeObjectURL(u); }
 }
-async function photoFrame(file, loadImg) { const im = await loadImg(file), s = Math.min(1, 2400 / Math.max(im.width, im.height)), c = cv(im.width * s, im.height * s); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); return { c }; }
+async function photoFrame(file, loadImg) { const im = await loadImg(file), s = Math.min(1, 2400 / Math.max(im.width, im.height)), c = cv(im.width * s, im.height * s); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); im.close?.(); const b = await jpg(c, 0.92); c.width = 0; return { b }; }
 
-const cut = async (c, [x, y, w, h]) => { const W = c.width * w, H = c.height * h, s = 1024 / Math.max(W, H), o = cv(W * s, H * s); const g = o.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(c, c.width * x, c.height * y, W, H, 0, 0, o.width, o.height); return o.toDataURL("image/jpeg", 0.84); };
+const cut = async (c, [x, y, w, h]) => { const W = c.width * w, H = c.height * h, s = 1024 / Math.max(W, H), o = cv(W * s, H * s); const g = o.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(c, c.width * x, c.height * y, W, H, 0, 0, o.width, o.height); let u, q = 0.84; do { u = o.toDataURL("image/jpeg", q); q -= 0.14; } while (u.length > 880000 && q > 0.3); o.width = 0; return u; };
 const TILES = [[0, 0, 1, 1], [0, 0, .58, .58], [.42, 0, .58, .58], [0, .42, .58, .58], [.42, .42, .58, .58]];
 
-// files → [{ what, part, card, sure, box(0~1), frame }] · tell(글, 0~1) 진행 알림 · stop() 이 참이면 그만
-export async function findDefects(files, { url, loadImg, tell, stop }) {
-  const frames = []; let bad = 0, src = 0;
-  for (const f of files) { src++; try { if (f.type.startsWith("video/") || /\.(mov|mp4|m4v|webm)$/i.test(f.name)) frames.push(...(await videoFrames(f, tell)).map((x, n) => ({ ...x, src, video: 1, n }))); else frames.push({ ...await photoFrame(f, loadImg), src, n: 0 }); } catch { bad++; } }
-  if (!frames.length) throw new Error("사진이나 동영상을 열 수 없어요. 다른 파일로 해 보세요");
-  // 동영상은 이어진 장면이라 두 번째 AI 는 한 장 걸러 본다(무료 한도 아끼기)
-  const jobs = frames.flatMap((f, i) => [...TILES.map(t => ({ i, t, by: "g" })), ...(f.video && f.n % 2 ? [] : [{ i, t: TILES[0], by: "q" }])]), all = jobs.length, raw = []; let done = 0, fail = 0, cap = "";
-  const seen = new Array(frames.length).fill(0), work = async () => {
+const MAX_ALL = 60;
+// files → { found:[{ what, part, card, sure, box(0~1), frame }], left } · left = 연결이 끊기거나 한도가 차서 못 본 것(그대로 다시 넘기면 이어서 본다)
+// tell(글, 0~1) 진행 알림 · stop() 이 참이면 그만
+export async function findDefects(files, { url, loadImg, tell, stop, left }) {
+  let st = left;
+  if (!st) {
+    const frames = []; let bad = 0, src = 0, over = 0;
+    for (const f of files) { src++; if (frames.length >= MAX_ALL) { over++; continue; } try { if (f.type.startsWith("video/") || /\.(mov|mp4|m4v|webm)$/i.test(f.name)) frames.push(...(await videoFrames(f, tell)).map((x, n) => ({ ...x, src, video: 1, n }))); else frames.push({ ...await photoFrame(f, loadImg), src, n: 0 }); } catch { bad++; } }
+    if (!frames.length) throw new Error("사진이나 동영상을 열 수 없어요. 다른 파일로 해 보세요");
+    // 동영상은 이어진 장면이라 두 번째 AI 는 한 장 걸러 본다(무료 한도 아끼기)
+    st = { frames, bad, over, raw: [], seen: new Array(frames.length).fill(0), jobs: frames.flatMap((f, i) => [...TILES.map(t => ({ i, t, by: "g" })), ...(f.video && f.n % 2 ? [] : [{ i, t: TILES[0], by: "q" }])]) };
+  }
+  const { frames, raw, seen, jobs } = st, all = jobs.length, miss = []; let done = 0, cap = "";
+  const work = async () => {
     while (jobs.length && !cap && !stop()) {
-      const j = jobs.shift(), f = frames[j.i];
-      for (let n = 0; n < 2; n++) {
+      const j = jobs.shift(), f = frames[j.i]; let ok = false;
+      for (let n = 0; n < 2 && !ok && !cap; n++) {
         try {
-          const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ img: await cut(f.c, j.t), by: j.by }), signal: AbortSignal.timeout(45000) }), d = await r.json();
+          const im = await loadImg(f.b), img = await cut(im, j.t); im.close?.();
+          const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ img, by: j.by }), signal: AbortSignal.timeout(45000) }), d = await r.json();
           if (r.status === 429) { cap = d.message; break; } if (!r.ok) throw new Error(d.message);
-          for (const x of d.defects) raw.push({ ...x, i: j.i, src: f.src, box: [j.t[0] + x.box[0] * j.t[2], j.t[1] + x.box[1] * j.t[3], j.t[0] + x.box[2] * j.t[2], j.t[1] + x.box[3] * j.t[3]] }); seen[j.i]++; break;
-        } catch { if (n) fail++; }
+          for (const x of d.defects) raw.push({ ...x, i: j.i, src: f.src, box: [j.t[0] + x.box[0] * j.t[2], j.t[1] + x.box[1] * j.t[3], j.t[0] + x.box[2] * j.t[2], j.t[1] + x.box[3] * j.t[3]] }); seen[j.i]++; ok = true;
+        } catch { if (!n) await new Promise(r => setTimeout(r, 1500)); }
       }
-      done++; tell(`AI가 살펴보는 중 · ${Math.min(frames.length, Math.ceil(done / all * frames.length))}/${frames.length}장 · 하자 후보 ${merge(raw).length}곳`, done / all);
+      if (!ok) miss.push(j); done++; tell(`AI가 살펴보는 중 · ${Math.min(frames.length, Math.ceil(done / all * frames.length))}/${frames.length}장 · 하자 후보 ${merge(raw).length}곳`, done / all);
+      if (miss.length >= 12 && miss.length === done) break;                 // 전파가 아예 없으면 끝까지 매달리지 않는다
     }
   };
   await Promise.all([work(), work(), work(), work()]);
-  return { found: merge(raw).map(d => ({ ...d, frame: frames[d.i].c })), frames: frames.length, looked: seen.filter(n => n > 0).length, fail, bad, cap };
+  jobs.push(...miss);
+  return { found: merge(raw).map(d => ({ ...d, frame: frames[d.i].b })), frames: frames.length, looked: seen.filter(n => n > 0).length, left: jobs.length ? st : null, bad: st.bad, over: st.over, cap };
 }
 // 같은 장면의 겹치는 자리, 한 동영상에서 이어진 장면의 같은 종류는 하나로(따로 올린 사진끼리는 합치지 않는다)
 function merge(raw) {
@@ -69,6 +79,6 @@ function merge(raw) {
   }
   return out;
 }
-export async function cropOf(d) { const c = d.frame, [a, b, e, f] = d.box, w = Math.max(e - a, .22) * 1.5, h = Math.max(f - b, .22) * 1.5, W = Math.min(1, w), H = Math.min(1, h), x = Math.min(1 - W, Math.max(0, (a + e) / 2 - W / 2)), y = Math.min(1 - H, Math.max(0, (b + f) / 2 - H / 2));
+export async function cropOf(d, loadImg) { const c = await loadImg(d.frame), [a, b, e, f] = d.box, w = Math.max(e - a, .22) * 1.5, h = Math.max(f - b, .22) * 1.5, W = Math.min(1, w), H = Math.min(1, h), x = Math.min(1 - W, Math.max(0, (a + e) / 2 - W / 2)), y = Math.min(1 - H, Math.max(0, (b + f) / 2 - H / 2));
   const o = cv(c.width * W, c.height * H); o.getContext("2d").drawImage(c, c.width * x, c.height * y, c.width * W, c.height * H, 0, 0, o.width, o.height);
-  return { near: await jpg(o), far: await jpg(c), nearBox: [(a - x) / W, (b - y) / H, (e - x) / W, (f - y) / H].map(v => Math.max(0, Math.min(1, v))) }; }
+  return { near: await jpg(o), far: d.frame, nearBox: [(a - x) / W, (b - y) / H, (e - x) / W, (f - y) / H].map(v => Math.max(0, Math.min(1, v))) }; }

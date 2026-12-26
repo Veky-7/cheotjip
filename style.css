@@ -26,7 +26,7 @@ button:focus-visible,.btn:focus-within,input:focus-visible,select:focus-visible,
 .top .mark{width:32px;height:32px}
 .id{flex:1;min-width:0;text-align:left;background:none;border:0;padding:0;line-height:1.25;border-radius:6px}
 .id small{display:block;font-size:13px;font-weight:500;color:var(--mint)}.id b{display:block;font-size:19px;font-weight:800;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.top .plan{width:auto;padding:8px 6px 8px 10px;border:1px solid #37605c;border-radius:10px;background:var(--pine);color:#fff;font-size:14px;font-weight:700}
+.top .plan{-webkit-appearance:none;appearance:none;width:auto;padding:9px 30px 9px 12px;background:var(--pine) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='white' stroke-width='1.8'%3E%3Cpath d='M2.500 4.500l3.500 3.500 3.500-3.500'/%3E%3C/svg%3E") right 10px center/12px no-repeat!important;border:1px solid #37605c;border-radius:10px;background:var(--pine);color:#fff;font-size:14px;font-weight:700}
 .ic{width:44px;height:44px;padding:0;display:grid;place-items:center;border:0;background:none;color:#fff}.ic.on{color:var(--mint)}
 
 /* 첫 화면 */
@@ -94,7 +94,7 @@ label.btn{margin:0;color:var(--ink);font-size:16px}
 /* 하자 찾기 */
 #fd-rooms{margin:0 -18px;padding:2px 18px}#fd-rooms button{padding:10px 15px}
 #fd-shot{display:block;width:100%;height:min(34dvh,300px);object-fit:cover;border-radius:var(--r);margin-top:14px;background:var(--accs)}
-.fdmsg{padding:18px 0 10px;font-size:20px;line-height:1.4;letter-spacing:-.015em}.fdmsg b{font-weight:800}.fdmsg .muted{font-size:15px;line-height:1.6;letter-spacing:0;margin:8px 0}
+.fdmsg{padding:18px 0 10px;font-size:20px;line-height:1.4;letter-spacing:-.015em}.fdmsg>b{font-weight:800}.fdmsg p b{font-weight:700;color:var(--ink)}.fdmsg .muted{font-size:15px;line-height:1.6;letter-spacing:0;margin:8px 0}
 .bar{height:6px;border-radius:3px;background:#d6e1de;overflow:hidden;margin:26px 0 16px}.bar i{display:block;height:100%;background:var(--acc);transition:width .3s}
 #fd-pick{flex:1;margin:0;text-align:center;color:#fff}
 .fdc{background:#fff;border-radius:var(--r);overflow:hidden;margin-bottom:14px}.fdc img{display:block;width:100%;max-height:300px;object-fit:contain;background:var(--pine)}
