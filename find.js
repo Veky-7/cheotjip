@@ -12,14 +12,14 @@ function look(src, w, h) {
 }
 const diff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };
 
-async function videoFrames(file, tell) {
+async function videoFrames(file, tell, room) {
   const v = document.createElement("video"), u = URL.createObjectURL(file); v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = u;
   const once = (ev, ms) => new Promise((ok, no) => { const t = setTimeout(() => no(new Error("이 동영상을 열 수 없어요")), ms); v.addEventListener(ev, () => { clearTimeout(t); ok(); }, { once: true }); v.addEventListener("error", () => { clearTimeout(t); no(new Error("이 동영상을 열 수 없어요")); }, { once: true }); });
   const c0 = cv(1, 1), c1 = cv(1, 1); let use = c0;      // 그림판 두 장만 번갈아 쓴다(아이폰 메모리)
   try {
     const ready = once("loadeddata", 20000); v.load(); await ready; try { await v.play(); v.pause(); } catch { /* 자동 재생 막힘 — 넘겨 보기는 된다 */ }
     const len = v.duration; if (!isFinite(len) || !len) throw new Error("이 동영상을 열 수 없어요");
-    const step = Math.max(1.6, len / MAX_FRAMES), out = []; let last = null;
+    const step = Math.max(1.6, len / Math.min(MAX_FRAMES, room)), out = []; let last = null;
     for (let t = 0; t < len; t += step) {                               // 구간마다 세 번 보고 가장 선명한 장면을 쓴다
       let best = null;
       for (const k of [0.2, 0.5, 0.8]) {
@@ -44,10 +44,10 @@ export async function findDefects(files, { url, loadImg, tell, stop, left }) {
   let st = left;
   if (!st) {
     const frames = []; let bad = 0, src = 0, over = 0;
-    for (const f of files) { src++; if (frames.length >= MAX_ALL) { over++; continue; } try { if (f.type.startsWith("video/") || /\.(mov|mp4|m4v|webm)$/i.test(f.name)) frames.push(...(await videoFrames(f, tell)).map((x, n) => ({ ...x, src, video: 1, n }))); else frames.push({ ...await photoFrame(f, loadImg), src, n: 0 }); } catch { bad++; } }
+    for (const f of files) { src++; if (frames.length >= MAX_ALL) { over++; continue; } try { if (f.type.startsWith("video/") || /\.(mov|mp4|m4v|webm)$/i.test(f.name)) frames.push(...(await videoFrames(f, tell, MAX_ALL - frames.length)).map((x, n) => ({ ...x, src, video: 1, n }))); else frames.push({ ...await photoFrame(f, loadImg), src, n: 0 }); } catch { bad++; } }
     if (!frames.length) throw new Error("사진이나 동영상을 열 수 없어요. 다른 파일로 해 보세요");
-    // 동영상은 이어진 장면이라 두 번째 AI 는 한 장 걸러 본다(무료 한도 아끼기)
-    st = { frames, bad, over, raw: [], seen: new Array(frames.length).fill(0), jobs: frames.flatMap((f, i) => [...TILES.map(t => ({ i, t, by: "g" })), ...(f.video && f.n % 2 ? [] : [{ i, t: TILES[0], by: "q" }])]) };
+    // 두 번째 AI 는 한 번에 약 68뉴런(첫째의 7배) — 동영상은 세 장에 한 번, 사진이 9장을 넘으면 두 장에 한 번만 본다
+    st = { frames, bad, over, raw: [], seen: new Array(frames.length).fill(0), jobs: frames.flatMap((f, i) => [...TILES.map(t => ({ i, t, by: "g" })), ...((f.video ? f.n % 3 : frames.length > 9 && i % 2) ? [] : [{ i, t: TILES[0], by: "q" }])]) };
   }
   const { frames, raw, seen, jobs } = st, all = jobs.length, miss = []; let done = 0, cap = "";
   const work = async () => {
@@ -81,4 +81,5 @@ function merge(raw) {
 }
 export async function cropOf(d, loadImg) { const c = await loadImg(d.frame), [a, b, e, f] = d.box, w = Math.max(e - a, .22) * 1.5, h = Math.max(f - b, .22) * 1.5, W = Math.min(1, w), H = Math.min(1, h), x = Math.min(1 - W, Math.max(0, (a + e) / 2 - W / 2)), y = Math.min(1 - H, Math.max(0, (b + f) / 2 - H / 2));
   const o = cv(c.width * W, c.height * H); o.getContext("2d").drawImage(c, c.width * x, c.height * y, c.width * W, c.height * H, 0, 0, o.width, o.height);
-  return { near: await jpg(o), far: d.frame, nearBox: [(a - x) / W, (b - y) / H, (e - x) / W, (f - y) / H].map(v => Math.max(0, Math.min(1, v))) }; }
+  c.close?.(); const near = await jpg(o); o.width = 0;
+  return { near, far: d.frame, nearBox: [(a - x) / W, (b - y) / H, (e - x) / W, (f - y) / H].map(v => Math.max(0, Math.min(1, v))) }; }

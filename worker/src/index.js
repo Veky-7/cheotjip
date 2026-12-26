@@ -1,14 +1,14 @@
 // 첫집점검 AI — 사진 한 칸을 받아 「하자를 스스로 찾아」 돌려준다. Cloudflare Workers AI 무료 한도(하루 1만 뉴런) 안에서만 돈다
 // 12/26 모델 교체: 옛 mistral-small 은 멀쩡한 방 8장에도 전부 「하자 있음」이라고 했다(실제 점검 영상 19장 시험) → gemma-4 + qwen3.8
 import { CARDS } from "./cards_min.js";
-const MODELS = { g: ["@cf/google/gemma-4-26b-a4b-it", 6], q: ["@cf/qwen/qwen3.8-27b", 42] };   // [모델, 한 번에 드는 뉴런(넉넉히)]
+const MODELS = { g: ["@cf/google/gemma-4-26b-a4b-it", 9], q: ["@cf/qwen/qwen3.8-27b", 42] };   // [모델, 한 번에 드는 뉴런(넉넉히)]
 const DAY_CAP = 9000, PER_IP = 8000, MAX_IMG = 900_000;                                         // 뉴런 단위 · 넘으면 멈춘다(0원 유지)
 const OK_ORIGINS = ["https://veky-7.github.io", "http://localhost:8765", "http://127.0.0.1:8765"];
 const IDS = new Set(CARDS.map(c => c.id));
 
 const SYS = `You are a very experienced Korean new-apartment pre-handover inspector (사전점검). Look at the photo slowly, area by area: skirting-to-floor line, wall corners, wallpaper seams, tile faces and grout, door/window frames, ceiling line, light fixtures, silicone, cabinet gaps, glass.
 List every REAL visible workmanship defect: gap, chip, peeled film, scratch, dent, crack, stain, lifted or wrinkled wallpaper, missing silicone, misaligned part, missing part.
-NOT defects: shadows, sunlight, reflections, motion blur, normal joints between panels or floor boards, inspection stickers and arrows themselves, protective film, tools, people, furniture, water drops.
+NOT defects: shadows, sunlight, reflections, motion blur, normal joints between panels or floor boards, inspection stickers and arrows themselves, protective film, tools, people, furniture, water drops, doors or drawers left open, wall tiles laid with even open joints, parts fitted at move-in (toilet seat, bug screen), text or logos printed on the picture.
 If a sticker or arrow points somewhere, look closely at that place.
 If nothing is clearly wrong return an empty list. Do not guess.
 For "card" choose the best matching id from this list, or "other":
@@ -59,8 +59,9 @@ export default {
     try {
       const out = await env.AI.run(model, { max_tokens: 1200, temperature: 0.1, chat_template_kwargs: { enable_thinking: false },
         messages: [{ role: "system", content: SYS }, { role: "user", content: [{ type: "text", text: "이 사진에서 하자를 찾아줘. JSON만." }, { type: "image_url", image_url: { url: img } }] }] });
+      const real = Number(out?.usage?.neurons); if (real > 0) await Promise.all([up(ip, Math.round(real - cost)), up(day, Math.round(real - cost))]).catch(() => {});      // 실제로 쓴 만큼으로 고쳐 센다
       const defects = parse(out, kind);
-      if (url.pathname === "/find") return json({ defects }, 200, origin);
+      if (url.pathname === "/find") return json({ defects, usage: out?.usage }, 200, origin);
       const d = defects.sort((a, b) => b.sure - a.sure)[0];               // 옛 화면이 열려 있는 폰을 위해
       return json(d ? { card: d.card, confidence: d.sure / 100, seen: d.what, where: "", alt: "none" } : { card: "none", confidence: 0, seen: "", where: "", alt: "none" }, 200, origin);
     } catch (e) {

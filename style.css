@@ -149,3 +149,5 @@ h4{margin:20px 0 2px;font-size:18px;font-weight:800;letter-spacing:-.02em}h4 sma
 #toast{position:fixed;left:50%;bottom:calc(90px + var(--safe-b));transform:translateX(-50%) translateY(20px);background:#fff;color:var(--ink);box-shadow:0 8px 28px rgba(8,26,25,.35);padding:13px 20px;border-radius:var(--r);font-size:15px;font-weight:700;opacity:0;transition:.25s;pointer-events:none;z-index:40;width:max-content;max-width:88%;text-align:center}
 #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
 @media print{html,body{background:#fff}.top,.tabs,.noprint,#toast,.sheet,#splash{display:none!important}#app{height:auto;display:block}main{overflow:visible;background:#fff}.view{position:static;display:none;padding:0}#v-report{display:block}}
+
+#fd-guide h4{margin:22px 0 2px}.nd{padding:12px 0;border-bottom:1px solid var(--line)}.nd b{display:block;font-size:16px}.nd small{display:block;color:var(--sub);font-size:15px;line-height:1.5;margin-top:3px}.day{padding-left:20px;margin:8px 0}.day li{margin:8px 0;line-height:1.55;font-size:16px}

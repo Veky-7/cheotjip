@@ -134,7 +134,9 @@ function bind() {
   $("#findBtn").onclick = openFind; $("#fd-close").onclick = () => { $("#fd").hidden = true; if (fdBusy) toast("계속 찾고 있어요 — 다 되면 알려 드릴게요"); };
   $("#fd-file").onchange = e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) runFind(f); };
   $("#fd-rooms").onclick = e => { if (e.target.dataset.r) { fdRoom = e.target.dataset.r; drawFdRooms(); } };
-  $("#fd-more").onclick = () => fdLeft && runFind([], fdLeft);
+  $("#fd-next").onclick = nextRoom;
+  $("#fd-guide").onchange = async e => { const k = e.target.dataset.k; if (!k) return; checks[k] = e.target.checked; await DB.setMeta("checks", checks); e.target.closest(".ckrow").classList.toggle("done", e.target.checked); };
+  $("#fd-more").onclick = () => { if (!fdLeft) return; fdRoom = fdLeft.room; drawFdRooms(); runFind([], fdLeft); };
   $("#fd-list").onclick = e => { const b = e.target.closest("[data-i]"); if (b) keepFound(+b.dataset.i, b.dataset.ok === "1"); };
   $("#fd-all").onclick = async () => { for (let i = 0; i < fdFound.length; i++) if (!fdFound[i].done) await keepFound(i, true, true); toast("모두 저장했어요 — 하자 목록에서 볼 수 있어요"); };
   $("#rooms").onclick = e => { const r = e.target.closest("[data-r]")?.dataset.r; if (r) house.roomView(r); };
@@ -149,12 +151,12 @@ function bind() {
   $("#cardGrid").onclick = e => { const c = e.target.dataset.c; if (c) { cur.card = c; cur.ai = cur.ai && cur.ai.card === c ? cur.ai : null; drawCard(); e.target.closest("details").open = false; } };
   document.querySelectorAll(".ph").forEach(ph => {
     ph.querySelector("input").onchange = async (e) => {
-      const f = e.target.files[0]; if (!f) return;
+      const f = e.target.files[0], it0 = cur; if (!f || !it0) return;
       let blob; try { blob = await shrink(f); } catch { e.target.value = ""; return toast("이 사진을 열 수 없어요. 카메라 설정을 「호환성 우선(JPG)」으로 바꾸거나 다시 찍어 주세요"); }
-      const key = `${cur.id}_${ph.dataset.k}`;
-      cur._newPhotos[key] = blob; cur.photos[ph.dataset.k] = key; cur.shot = cur.shot || {}; cur.shot[ph.dataset.k] = f.lastModified || Date.now();
-      if (cur.marks) delete cur.marks[ph.dataset.k];                       // 새 사진이면 옛 표시는 버린다
-      setThumb(ph, blob); drawRe(); e.target.value = ""; await stash();
+      const key = `${it0.id}_${ph.dataset.k}`;
+      it0._newPhotos[key] = blob; it0.photos[ph.dataset.k] = key; it0.shot = it0.shot || {}; it0.shot[ph.dataset.k] = f.lastModified || Date.now();
+      if (it0.marks) delete it0.marks[ph.dataset.k];                       // 새 사진이면 옛 표시는 버린다
+      if (cur === it0) { setThumb(ph, blob); drawRe(); } e.target.value = ""; await stash(it0);
     };
   });
   $("#f-status").onchange = () => { cur.status = $("#f-status").value; if (cur.status === "미접수" || cur.status === "오접수") delete cur.re; drawRe(); };
@@ -198,7 +200,23 @@ const NOSAVE = "저장하지 못했어요. 폰 저장 공간을 확인하고 다
 
 // ── 찍어서 올리면 AI 가 하자를 찾는다
 let fdRoom = "거실", fdFound = [], fdRun = 0, fdLeft = null, fdBusy = false;
-function drawFdRooms() { $("#fd-rooms").innerHTML = ROOMS.map(r => `<button data-r="${r}" class="${r === fdRoom ? "on" : ""}">${short(r)}</button>`).join(""); $("#fd-shot").src = shotOf(fdRoom); $("#fd-rooms .on")?.scrollIntoView({ block: "nearest", inline: "center" }); }
+const DONE = r => "방|" + r, ROUTE = window.ROUTE.filter(r => ROOMS.includes(r));
+// 이 방에서 가까이 찍을 곳 · 하자가 아닌 것 · 다음 방
+function drawGuide() {
+  const left = ROUTE.filter(r => !checks[DONE(r)]), next = ROUTE.slice(ROUTE.indexOf(fdRoom) + 1).concat(ROUTE).find(r => !checks[DONE(r)] && r !== fdRoom);
+  $("#fd-guide").innerHTML = `<h4>${esc(short(fdRoom))}에서 가까이 찍을 곳</h4>` + window.SHOTS(fdRoom).map(([n, h], j) => { const k = `촬영|${fdRoom}|${j}`; return `<div class="ckrow ${checks[k] ? "done" : ""}"><label><input type="checkbox" data-k="${esc(k)}" ${checks[k] ? "checked" : ""}><span><b>${esc(n)}</b><small>${esc(h)}</small></span></label></div>`; }).join("")
+    + `<details class="more"><summary>이건 하자가 아니에요</summary>${window.NOT_DEFECT.map(([q, a]) => `<div class="nd"><b>${esc(q)}</b><small>${esc(a)}</small></div>`).join("")}<p class="fine">헷갈리면 적어 두세요. 하자인지는 시공사가 와서 확인해요.</p></details>`;
+  $("#fd-next").hidden = fdBusy; $("#fd-next").textContent = next ? `${short(fdRoom)} 끝 · 다음은 ${short(next)}` : left.length ? `${short(fdRoom)} 끝` : "모든 방을 다 봤어요"; $("#fd-next").dataset.r = next || "";
+}
+async function nextRoom() {
+  if (fdFound.some(d => !d.done)) return toast("찾은 하자 후보를 먼저 골라 주세요");
+  if (Object.keys(checks).some(k => checks[k] && k.startsWith(`촬영|${fdRoom}|`))) { checks[DONE(fdRoom)] = true; await DB.setMeta("checks", checks); }      // 찍거나 확인한 방만 ✓
+  else toast(`${short(fdRoom)}은 아직 안 봤어요. 나중에 다시 들르세요`);
+  const r = $("#fd-next").dataset.r; if (r) fdRoom = r;
+  fdFound = []; fdLeft = null; $("#fd-list").innerHTML = ""; $("#fd-more").hidden = $("#fd-all").hidden = true; $("#fd-shot").hidden = false; $("#fd-word").textContent = "사진·동영상 찍기 또는 올리기";
+  $("#fd-msg").innerHTML = `<b>${esc(short(fdRoom))} 차례예요</b><p class="muted">아래 자리를 한 뼘에서 두 뼘 거리로 가까이 찍으세요. ${ROUTE.filter(x => checks[DONE(x)]).length}/${ROUTE.length}곳을 봤어요.</p>`; drawFdRooms(); $("#fd .sheet-body").scrollTop = 0;
+}
+function drawFdRooms() { drawGuide(); $("#fd-rooms").innerHTML = ROOMS.map(r => `<button data-r="${r}" class="${r === fdRoom ? "on" : ""}">${checks[DONE(r)] ? "✓ " : ""}${short(r)}</button>`).join(""); $("#fd-shot").src = shotOf(fdRoom); $("#fd-rooms .on")?.scrollIntoView({ block: "nearest", inline: "center" }); }
 function openFind() { if (house._room) fdRoom = house._room; $("#fd").hidden = false; $("#fd-shot").hidden = !!$("#fd-list").children.length || $("#fd-pick").hidden; drawFdRooms(); }
 async function runFind(files, more) {
   if (fdBusy) return;
@@ -211,11 +229,12 @@ async function runFind(files, more) {
     const had = d => before.find(o => o.done && o.i === d.i && o.what === d.what);
     r.found = r.found.map(d => had(d) || d);
     for (const d of r.found) { if (d.url) continue; Object.assign(d, await cropOf(d, loadImg), { room }); const u = URL.createObjectURL(await marked(d.near, [["o", ...d.nearBox]])); photoUrls.push(u); d.url = u; } fdFound = r.found;
+    if (r.looked) { checks[`촬영|${room}|찾기`] = true; DB.setMeta("checks", checks); }
     const head = r.found.length ? `<b>${esc(room)}에서 하자 후보 ${r.found.length}곳을 찾았어요</b>` : `<b>눈에 띄는 하자를 찾지 못했어요</b>`;
     const notes = [`장면 ${r.looked}장을 봤어요.`, r.left ? (r.cap ? "" : "연결이 끊겨 다 보지 못했어요. 전파가 잡히면 아래 「이어서 찾기」를 누르세요.") : "", r.over ? `한 번에 60장까지만 봐요. 파일 ${r.over}개는 다시 올려 주세요.` : "", r.bad ? `파일 ${r.bad}개는 못 열었어요.` : "", r.cap, "AI가 놓치는 하자도 있으니 의심 가는 곳은 가까이서 한 번 더 찍어 주세요."];
     $("#fd-msg").innerHTML = head + `<p class="muted">${notes.filter(Boolean).map(esc).join(" ")}</p>`; drawFound(); if ($("#fd").hidden) toast(r.found.length ? `${short(room)}에서 하자 후보 ${r.found.length}곳을 찾았어요` : `${short(room)}은 다 살펴봤어요`);
   } catch (e) { if (run === fdRun) $("#fd-msg").innerHTML = `<b>살펴보지 못했어요</b><p class="muted">${esc(e.message)}</p>`; }
-  finally { fdBusy = false; if (run === fdRun) { $("#fd-more").hidden = !fdLeft; $("#fd-pick").hidden = false; $("#fd-rooms").hidden = false; $("#fd-word").textContent = "더 찍거나 올리기"; } }
+  finally { fdBusy = false; if (run === fdRun) { $("#fd-more").hidden = !fdLeft; $("#fd-pick").hidden = false; $("#fd-rooms").hidden = false; $("#fd-word").textContent = "더 찍거나 올리기"; drawGuide(); } }
 }
 function drawFound() {
   $("#fd-all").hidden = fdFound.filter(d => !d.done).length < 2;
@@ -332,13 +351,18 @@ async function copy(v) { try { await navigator.clipboard.writeText(v); toast("�
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[m])); }
 
 // 사진을 찍는 즉시 폰에 담는다 — 저장을 안 누르고 꺼져도 남게
-async function stash() {
-  const c = cur, it = { ...c, upd: Date.now() }, ph = { ...c._newPhotos }; delete it._newPhotos; delete it._isNew;
+let line = Promise.resolve();                                         // 저장·삭제는 누른 차례대로 하나씩
+const inLine = f => (line = line.then(f, f));
+const stash = (c = cur) => inLine(() => stashNow(c)), save = () => inLine(saveNow);
+async function stashNow(c) {
+  if (!c || c._gone) return;
+  const it = { ...c, upd: Date.now() }, ph = { ...c._newPhotos }; delete it._newPhotos; delete it._isNew; delete it._gone;
   try { await DB.saveItem(it, ph); } catch { return toast(NOSAVE); }
   for (const k of Object.keys(ph)) if (c._newPhotos[k] === ph[k]) delete c._newPhotos[k];
   const i = items.findIndex(x => x.id === it.id); if (i >= 0) items[i] = it; else items.push(it); c._isNew = false; if (cur === c) $("#sh-del").hidden = false; refresh();
 }
-async function save() {
+async function saveNow() {
+  if (!cur) return;
   Object.assign(cur, { no: $("#f-no").value.trim() || cur.no, sticker: $("#f-sticker").value.trim(), room: $("#f-room").value,
     kind: $("#f-kind").value, status: $("#f-status").value, memo: $("#f-memo").value.trim() });
   cur.measure = $("#f-measure").value.trim(); cur.upd = Date.now();
@@ -350,7 +374,7 @@ async function save() {
 }
 async function del() {
   if (!confirm(`${cur.no} 기록을 지울까요?`)) return;
-  await DB.deleteItem(cur); items = items.filter(i => i.id !== cur.id); closeSheet(); refresh();
+  const c = cur; c._gone = true; await inLine(() => DB.deleteItem(c)); items = items.filter(i => i.id !== c.id); if (cur === c) closeSheet(); refresh();
 }
 
 // ── 목록
@@ -517,13 +541,13 @@ function st(i) { return STATUS_OK.includes(i.status) ? i.status : "미접수"; }
 // ── 방별 점검표
 function checkRate() {
   const all = Object.values(window.CHECK).reduce((a, v) => a + v.length, 0);
-  const done = Object.values(checks).filter(Boolean).length; return `${done}/${all} 확인`;
+  const done = Object.keys(checks).filter(k => checks[k] && !/^(방|촬영)\|/.test(k)).length; return `${done}/${all} 확인`;
 }
 function openCheck() {
   const room = house.mode === "room" && house._room ? house._room : null;
   const secs = room ? [...(window.CHECK_MAP[room] || []), ...window.CHECK_MAP._전체] : Object.keys(window.CHECK);
   const draw = () => {
-    $("#ck-body").innerHTML = `<p class="muted">${room ? esc(room) + " 점검 순서예요." : "집 전체 점검 순서예요. 방 안으로 들어가면 그 방 것만 보여요."} 이상 없으면 체크, 하자가 있으면 「기록」을 눌러요. · ${checkRate()}</p>` +
+    $("#ck-body").innerHTML = `<p class="muted">${room ? esc(room) + " 점검 순서예요." : "집 전체 점검 순서예요. 방 안으로 들어가면 그 방 것만 보여요."} 이상 없으면 체크, 하자가 있으면 「기록」을 눌러요. · ${checkRate()}</p><details class="more"><summary>점검하는 날 순서</summary><ol class="day">${window.DAY.map(t => `<li>${esc(t)}</li>`).join("")}</ol></details>` +
       secs.map(sec => `<h4>${esc(sec)}</h4>` + window.CHECK[sec].map(([name, how], j) => { const key = sec + "|" + j;
         return `<div class="ckrow ${checks[key] ? "done" : ""}"><label><input type="checkbox" data-k="${esc(key)}" ${checks[key] ? "checked" : ""}><span><b>${esc(name)}</b><small>${esc(how)}</small></span></label><button data-rec="${esc(name)}">기록</button></div>`; }).join("")).join("");
   };

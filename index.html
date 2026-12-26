@@ -106,10 +106,12 @@
     <div class="sheet-body">
       <div class="rooms" id="fd-rooms"></div>
       <img id="fd-shot" alt="">
-      <div id="fd-msg" class="fdmsg"><b>방을 고르고, 찍거나 올리세요</b><p class="muted">벽과 바닥을 천천히 훑으며 찍으면 AI가 하자를 찾아요. 1m쯤 가까이, 밝게 찍을수록 잘 찾아요. <b>폰 카메라로 먼저 찍고 앨범에서 고르면</b> 원본이 남아 안전해요. 찍은 장면은 AI가 볼 때만 보내고 저장은 이 폰에만 해요.</p></div>
+      <div id="fd-msg" class="fdmsg"><b>방을 고르고, 찍거나 올리세요</b><p class="muted"><b>한 뼘에서 두 뼘 거리로 가까이</b>, 밝게 찍으세요. 방 전체를 멀리서 찍으면 작은 하자는 AI도 못 봐요. <b>폰 카메라로 먼저 찍고 앨범에서 고르면</b> 원본이 남아 안전해요. 찍은 장면은 AI가 볼 때만 보내고 저장은 이 폰에만 해요.</p></div>
       <div id="fd-list"></div>
       <button id="fd-more" class="primary wide" hidden>이어서 찾기</button>
       <button id="fd-all" class="wide" hidden>모두 저장</button>
+      <button id="fd-next" class="wide" hidden></button>
+      <div id="fd-guide"></div>
     </div>
     <div class="sheet-foot"><label class="primary btn" id="fd-pick"><span id="fd-word">사진·동영상 찍기 또는 올리기</span><input type="file" id="fd-file" accept="image/*,video/*" multiple hidden></label></div>
   </div>
@@ -201,6 +203,7 @@
 <div id="toast"></div>
 <script src="cards.js"></script>
 <script src="checklist.js"></script>
+<script src="guide.js"></script>
 <script>if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));</script>
 <script type="module" src="app.js"></script>
 </body>
